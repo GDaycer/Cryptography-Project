@@ -132,14 +132,14 @@ INK, INK_MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 
 
 def plot(summary: pd.DataFrame, coeffs: list[str], path: Path) -> None:
-    """PSNR vs delta, then P/B-frame BER vs delta at each CRF, one panel each."""
+    """PSNR and SSIM vs delta, then P/B-frame BER vs delta at each CRF, one panel each."""
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     crfs = [c for c in summary["crf"].unique() if c != "none"]
-    fig, axes = plt.subplots(1, 1 + len(crfs), figsize=(4 + 3.6 * len(crfs), 3.8),
+    fig, axes = plt.subplots(1, 2 + len(crfs), figsize=(3.6 * (2 + len(crfs)), 3.8),
                              gridspec_kw={"wspace": 0.28})  # fmt: skip
     for ax in axes:
         ax.grid(True, color=GRID, linewidth=0.8)
@@ -151,15 +151,16 @@ def plot(summary: pd.DataFrame, coeffs: list[str], path: Path) -> None:
         ax.tick_params(colors=INK_MUTED, labelsize=9)
         ax.set_xlabel("Step size Δ", color=INK_MUTED, fontsize=9)
 
-    quality = summary[summary["crf"] == "none"].groupby("delta")["psnr_db"].mean()
-    ax = axes[0]
-    ax.plot(quality.index, quality.values, color=INK, linewidth=2, marker="o", markersize=5)
-    ax.axhline(40, color=INK_MUTED, linewidth=1, linestyle="--")
-    ax.annotate("40 dB target", (quality.index.max(), 40), xytext=(0, 4), textcoords="offset points",
-                ha="right", fontsize=8, color=INK_MUTED)  # fmt: skip
-    ax.set_title("Quality cost (PSNR, dB)", loc="left", fontsize=10, color=INK)
+    clean = summary[summary["crf"] == "none"].groupby("delta")[["psnr_db", "ssim"]].mean()
+    for ax, col, target, unit in [(axes[0], "psnr_db", 40, "dB"), (axes[1], "ssim", 0.98, "")]:
+        ax.plot(clean.index, clean[col], color=INK, linewidth=2, marker="o", markersize=5)
+        ax.axhline(target, color=INK_MUTED, linewidth=1, linestyle="--")
+        ax.annotate(f"target {target:g} {unit}".rstrip(), (clean.index.min(), target),
+                    xytext=(0, -11), textcoords="offset points", fontsize=8, color=INK_MUTED)  # fmt: skip
+    axes[0].set_title("Quality cost: PSNR (dB)", loc="left", fontsize=10, color=INK)
+    axes[1].set_title("Quality cost: SSIM", loc="left", fontsize=10, color=INK)
 
-    for ax, crf in zip(axes[1:], crfs):
+    for ax, crf in zip(axes[2:], crfs):
         rows = summary[summary["crf"] == crf]
         for color, coeff in zip(SERIES_COLORS, coeffs):
             s = rows[rows["coeff"] == coeff].sort_values("delta")
@@ -168,7 +169,7 @@ def plot(summary: pd.DataFrame, coeffs: list[str], path: Path) -> None:
         ax.set_ylim(0, 0.52)
         ax.axhline(0.5, color=INK_MUTED, linewidth=1, linestyle=":")
         ax.set_title(f"P/B-frame BER after H.264 CRF {crf}", loc="left", fontsize=10, color=INK)
-    axes[1].annotate("0.5 = random guessing", (quality.index.min(), 0.5), xytext=(0, 3),
+    axes[2].annotate("0.5 = random guessing", (clean.index.min(), 0.5), xytext=(0, 3),
                      textcoords="offset points", fontsize=8, color=INK_MUTED)  # fmt: skip
     axes[-1].legend(frameon=False, fontsize=8, labelcolor=INK, loc="lower left")
     fig.suptitle("DCT-QIM, 1 bit per 8×8 block: raw bit error rate before error correction",
