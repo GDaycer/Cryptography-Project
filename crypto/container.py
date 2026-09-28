@@ -88,6 +88,15 @@ def open_container(data: bytes, password: str) -> str:
         raise DecryptionError() from None
 
 
+def is_well_formed(data: bytes) -> bool:
+    """True if ``data`` starts with a valid-looking container header.
+
+    Cheap and password-free: used by the extractor to reject garbage before
+    trying the next candidate. It says nothing about authenticity.
+    """
+    return _parse_header(data) is not None
+
+
 def _parse_header(data: bytes) -> Header | None:
     """Parse and sanity-check the header; ``None`` if it is not a valid container."""
     if len(data) < OVERHEAD:
