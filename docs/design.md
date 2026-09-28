@@ -119,7 +119,7 @@ results/                   CSV + PNG exports for the report
 | reedsolo | Reed-Solomon error correction |
 | scikit-image | SSIM |
 | psutil | CPU time in the performance test |
-| pandas, plotly | Result tables and charts |
+| pandas, matplotlib | Result tables and charts (the same figure is shown in the app and exported as PNG) |
 
 ## 5. User interface
 
