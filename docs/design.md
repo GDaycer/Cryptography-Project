@@ -17,7 +17,7 @@ Key design decisions:
 
 ## 2. Cryptography
 
-AES-256-GCM and ChaCha20-Poly1305 are used because neither makes any test scenario harder. Both come from Python's `cryptography` library and sit behind one shared interface: `encrypt(key, plaintext, aad) -> (nonce, ciphertext)`.
+AES-256-GCM and ChaCha20-Poly1305 are used because neither makes any test scenario harder. Both come from Python's `cryptography` library and sit behind one shared interface: `encrypt(key, nonce, plaintext, aad) -> ciphertext`. The caller supplies a fresh CSPRNG nonce because the nonce is part of the container header, which is itself the AAD.
 
 ### Why this pair
 
