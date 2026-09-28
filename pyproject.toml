@@ -1,0 +1,8 @@
+[project]
+name = "secure-video-share"
+version = "0.1.0"
+description = "Hide a password-encrypted text message inside a video so it survives compression."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

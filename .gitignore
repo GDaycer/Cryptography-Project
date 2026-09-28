@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.streamlit/secrets.toml
+
+# Generated outputs
+results/*
+!results/.gitkeep
+*.avi
+*.mp4
+*.mkv

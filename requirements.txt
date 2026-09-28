@@ -1,0 +1,22 @@
+# UI
+streamlit>=1.38
+
+# Cryptography
+cryptography>=43.0
+argon2-cffi>=23.1
+
+# Video, DCT and error correction
+numpy>=1.26
+opencv-python-headless>=4.10
+imageio-ffmpeg>=0.5
+reedsolo>=1.7
+
+# Metrics and results
+scikit-image>=0.24
+psutil>=6.0
+pandas>=2.2
+plotly>=5.24
+kaleido==0.2.1  # static PNG export of plotly charts
+
+# Tests
+pytest>=8.3
