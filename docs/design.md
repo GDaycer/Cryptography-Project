@@ -1,0 +1,180 @@
+# Secure Video Share System — Design Plan
+
+COM0430 Cryptography, 2026–2027 Fall project.
+
+## 1. Overview
+
+The system hides a password-encrypted text message inside a video so that it survives later compression. It is built in Python with a Streamlit UI.
+
+Key design decisions:
+
+- **Ciphers:** AES-256-GCM and ChaCha20-Poly1305, both authenticated (AEAD) and padding-free.
+- **Key generation:** Argon2id derives the key from the user's password plus a CSPRNG salt from Python's `secrets` module.
+- **Hiding method:** DCT-domain embedding with Quantization Index Modulation (QIM) on the brightness (Y) channel, chosen because the text must survive compression.
+- **Robustness:** Reed-Solomon error correction plus chunks repeated across frames with majority voting.
+- **Input / output:** MP4 or AVI in; AVI out, encoded with the lossless FFV1 codec, original audio kept.
+- **UI:** three tabs — Encrypt, Decrypt, Tests.
+
+## 2. Cryptography
+
+AES-256-GCM and ChaCha20-Poly1305 are used because neither makes any test scenario harder. Both come from Python's `cryptography` library and sit behind one shared interface: `encrypt(key, plaintext, aad) -> (nonce, ciphertext)`.
+
+### Why this pair
+
+| Property | AES-256-GCM | ChaCha20-Poly1305 | Test it helps |
+| --- | --- | --- | --- |
+| Authentication | Built in (GCM tag) | Built in (Poly1305 tag) | c. Incorrect key: a wrong key fails cleanly, nothing leaks |
+| Padding | None | None | f. Capacity: ciphertext = plaintext + 16 bytes, exact math |
+| Speed source | Hardware (AES-NI) | Pure software | d. Performance: a real contrast to measure |
+| Key / nonce size | 256-bit / 96-bit | 256-bit / 96-bit | Same header layout for both |
+
+Rejected options: ECB and CBC (they leak patterns or need padding) and RSA (it cannot encrypt large text directly).
+
+### Key generation
+
+1. Create a 16-byte salt and a 12-byte nonce with `secrets.token_bytes` (CSPRNG).
+2. Derive a 32-byte key: `key = Argon2id(password, salt)`, about 64 MB of memory and 3 passes (`argon2-cffi`).
+3. Make a fresh salt and nonce on every encryption, so a password never reuses a key/nonce pair.
+
+### Container format
+
+These are the exact bytes hidden in the video (big-endian integers):
+
+```
+MAGIC(4) | VERSION(1) | ALG_ID(1) | SALT(16) | NONCE(12) | LEN(4) | CIPHERTEXT | TAG(16)
+```
+
+- The header is passed to the cipher as associated data (AAD), so tampering with it also fails decryption.
+- `ALG_ID` records the cipher, so the Decrypt tab detects it automatically.
+- The text is zlib-compressed before encryption to raise effective capacity.
+- Fixed overhead: 54 bytes per message.
+
+## 3. Hiding method
+
+The encrypted container is hidden in DCT coefficients of the brightness channel, because pixel LSB embedding would not survive compression. Error correction and repetition across frames make it survive re-encoding and frame loss.
+
+### Embedding
+
+1. Convert each frame to YCrCb and use only the Y (brightness) channel. H.264 keeps Y better than the colour channels, which it downsamples.
+2. Split Y into 8×8 blocks and apply the DCT to each block (vectorized `cv2.dct`).
+3. Embed 1 bit per block in a mid-frequency coefficient, e.g. (2,3), with QIM:
+    - The coefficient is snapped to an even or odd multiple of a step size Δ, depending on the bit.
+    - Δ is the strength setting: higher Δ survives compression better but lowers PSNR.
+    - Mid frequencies survive compression better than high ones and are less visible than low ones.
+4. Apply the inverse DCT, round and clip to 0–255, and convert back to BGR.
+
+### Error correction and frame-loss resilience
+
+- **Reed-Solomon** (`reedsolo`), e.g. 32 parity bytes per 255-byte block. This is essential: AEAD rejects even one wrong bit, so every error must be fixed before decryption.
+- **Chunking:** the protected payload is split into K chunks. Each frame carries one chunk plus a small RS-protected header (chunk index, K, CRC32).
+- **Repetition:** chunks repeat cyclically across the frames used. The decoder majority-votes each chunk across all its copies.
+- **Interleaving** spreads each chunk's bits across the frame, so a damaged region causes scattered, correctable errors.
+
+### Extraction
+
+1. Read each frame's Y channel, apply the DCT, and read each bit from the QIM coefficient.
+2. Decode each frame's chunk header; skip frames whose CRC fails.
+3. Majority-vote the copies of each chunk, then Reed-Solomon decode.
+4. Parse the container header, derive the key with Argon2id, and decrypt.
+
+### Capacity
+
+A 640×480 frame has 4,800 blocks, so about 600 raw bytes per frame. Error correction and repetition reduce the usable amount; the exact figure is measured in test f. The Encrypt tab shows the maximum text length for the uploaded video.
+
+### Output
+
+- Container: AVI with the FFV1 lossless codec, so saving the file adds no damage.
+- The original audio is muxed back in with ffmpeg.
+- Only as many frames as the payload needs are modified, to keep encryption fast.
+
+## 4. System architecture
+
+One pipeline module does all encoding and decoding; the UI and the test scenarios both call it, so tests exercise exactly the code users run.
+
+```
+app.py                     Streamlit UI: Encrypt, Decrypt, Tests tabs
+  ├─> core/pipeline.py     encode(video, text, pw, alg) / decode(video, pw)
+  │     ├─> crypto/        keygen.py (Argon2id + CSPRNG), ciphers.py (AES-GCM, ChaCha20), container.py (header format)
+  │     └─> stego/         dct_qim.py (DCT + QIM embed), ecc.py (Reed-Solomon, chunking, voting), video_io.py (OpenCV + ffmpeg)
+  └─> scenarios/           7 test scenarios a–g, samples.py (generates MP4/MKV/AVI clips)
+        ├─> core/pipeline.py
+        └─> metrics/       quality.py (PSNR, SSIM, BER), histogram.py (chi-square, KL), perf.py (psutil, tracemalloc)
+tests/                     pytest unit tests per module
+results/                   CSV + PNG exports for the report
+```
+
+### Libraries
+
+| Library | Used for |
+| --- | --- |
+| streamlit | UI |
+| cryptography | AES-256-GCM, ChaCha20-Poly1305 |
+| argon2-cffi | Argon2id key derivation |
+| opencv-python, numpy | Frame reading/writing, DCT |
+| imageio-ffmpeg | Bundled ffmpeg: FFV1 output, audio mux, re-encoding in tests |
+| reedsolo | Reed-Solomon error correction |
+| scikit-image | SSIM |
+| psutil | CPU time in the performance test |
+| pandas, plotly | Result tables and charts |
+
+## 5. User interface
+
+### Tab 1: Encrypt
+
+1. Choose the cipher: AES-256-GCM or ChaCha20-Poly1305 (radio button).
+2. Enter the secret text.
+3. Enter the password. No need to enter twice.
+4. Upload an MP4 or AVI video. A capacity meter shows the maximum text length for this video.
+5. Click Encrypt. A progress bar runs through key derivation, encryption and embedding.
+6. Download the stego video as .avi.
+7. A summary shows encryption time, embedding time and PSNR.
+
+### Tab 2: Decrypt
+
+1. Upload the stego video. AVI, MP4 and MKV are accepted, so a recompressed copy also works.
+2. Enter the password. The cipher is read from the header, so the user does not choose it.
+3. Click Decrypt. On success the text is shown.
+4. Any failure (wrong password, damaged data, no hidden message) shows one generic message: "Wrong password or corrupted data."
+
+### Tab 3: Tests
+
+- **Video source:** built-in generated samples (MP4, MKV, AVI) by default, or an uploaded video.
+- **One section per test (a–g):** a Run button, parameter inputs, a results table and charts.
+- **Export:** each result downloads as CSV and PNG for the report. Results are also shown in the UI.
+
+## 6. Test scenarios
+
+| Test | Method | Measured output | Pass criterion |
+| --- | --- | --- | --- |
+| a. Accuracy | Payloads of 16 B, 1 KB, 10 KB and max capacity × input formats MP4, MKV, AVI × both ciphers | Pass/fail matrix | Decrypted text identical to the original |
+| b. Degradation | Re-encode the stego video with H.264 at CRF 18, 23, 28, 35 and with MJPEG. Drop 1–20% of frames. Flip random bytes in the file. | Raw BER before error correction; recovery success per condition | Text recovered; the breaking point is reported |
+| c. Incorrect key | Wrong, near-miss (1 character off) and empty passwords. Tampered header or ciphertext. | Error message, output content, response time | One generic error; no partial plaintext; similar response times |
+| d. Performance | Crypto only (no embedding), payloads 1 KB to 10 MB, averaged over N runs | Throughput (MB/s), CPU time (psutil), peak memory (tracemalloc) | Comparison chart, AES vs ChaCha20 |
+| e. Visual quality | Original vs stego, frame by frame | PSNR, SSIM, BER; encryption time vs embedding time | Target PSNR ≥ 40 dB, SSIM ≥ 0.98 |
+| f. Capacity | Sweep payload fill (10–100%) and Δ | PSNR/SSIM curves vs payload size | Largest payload still meeting the quality targets |
+| g. Histogram | Y and RGB histograms, original vs stego | Overlay plots, chi-square distance, KL divergence, histogram intersection | No visible or statistically suspicious deviation |
+
+Notes:
+
+- Crypto time is measured separately from embedding time in tests d and e. Embedding dominates and would otherwise hide the AES vs ChaCha20 difference.
+- Test b measures BER both before and after error correction, which shows how much of the robustness comes from Reed-Solomon and voting.
+- Built-in samples are generated synthetically at a fixed seed, so results are repeatable between runs.
+
+## 7. Risks, limitations and assumptions
+
+### Risks and limitations
+
+| Risk | Impact | Mitigation |
+| --- | --- | --- |
+| Very low bitrate (CRF 35+) | Extraction may fail | Tune Δ and redundancy; report the breaking point as a limitation |
+| Resizing, cropping, frame-rate change | Block grid or frame order is lost | Out of scope; stated as a limitation |
+| Slow Python DCT on long videos | Long encode times | Vectorized `cv2.dct`; modify only the frames the payload needs |
+| Large FFV1 files | Big downloads | Acceptable for a demo; MJPEG AVI as an optional fallback |
+| Clipping at pixel values 0 and 255 | Bit errors in very dark or bright blocks | Error correction absorbs them; optionally skip saturated blocks |
+
+### Assumptions
+
+- The original audio is kept in the output .avi.
+- Argon2id is used for key derivation (confirmed).
+- Only as many frames as the payload needs are modified.
+- Input video resolution and frame rate are preserved when the stego video is recompressed.
