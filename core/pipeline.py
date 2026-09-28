@@ -13,7 +13,7 @@ combines all copies, and opens the container. Every failure raises
 
 import math
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +28,9 @@ from stego.ecc import LEVELS, ROBUST, STANDARD, Level
 __all__ = ["EncodeResult", "LEVELS", "ROBUST", "STANDARD", "decode", "encode", "max_text_bytes"]
 
 MIN_DELTA, MAX_DELTA = 4, 64  # Δ must be an integer in this range so decode can find it
+Progress = Callable[[float, str], None]
+"""Progress callback: ``progress(fraction_done, stage_description)``, fraction in [0, 1]."""
+
 _SEARCH_FRAMES = 64  # frames used to detect the level and step size
 
 
@@ -64,19 +67,26 @@ def encode(
     output: str | Path | None = None,
     level: Level = ROBUST,
     delta: int = int(dct_qim.DEFAULT_DELTA),
+    progress: Progress | None = None,
 ) -> EncodeResult:
     """Hide ``text``, encrypted with ``password``, in ``video``; write an FFV1 AVI.
 
     ``output`` defaults to ``<video stem>_stego.avi`` next to the input.
-    Raises ``ValueError`` if the text does not fit at this robustness level.
+    ``progress`` is called as work proceeds (see :data:`Progress`).
+    Raises ``ValueError`` if the video is too small for ``level`` or the text
+    does not fit.
     """
+    report = progress or _ignore
     if not (isinstance(delta, int) and MIN_DELTA <= delta <= MAX_DELTA):
         raise ValueError(f"delta must be an integer from {MIN_DELTA} to {MAX_DELTA}")
     video = Path(video)
     output = Path(output) if output else video.with_name(f"{video.stem}_stego.avi")
     info = video_io.probe(video)
     n_blocks = dct_qim.capacity((info.height, info.width))
+    if ecc.layout(n_blocks, level).chunk_bytes == 0:
+        raise ValueError(f"The video resolution is too small for the {level.name} level.")
 
+    report(0.0, "Deriving key and encrypting")
     start = time.perf_counter()
     container = seal(text, password, algorithm)
     crypto_seconds = time.perf_counter() - start
@@ -92,6 +102,7 @@ def encode(
     def frames() -> Iterator[np.ndarray]:
         count = 0
         for frame in video_io.read_frames(video):
+            report(0.05 + 0.95 * count / max(info.n_frames, 1), "Hiding the message in the video")
             if count < needed:
                 stego = dct_qim.embed_bits(frame, next(frame_bits), delta, dither=dither)
                 scores.append(psnr(frame, stego))
@@ -104,6 +115,7 @@ def encode(
     video_io.write_ffv1(frames(), output, info.width, info.height, info.fps,
                         audio_from=video if info.has_audio else None)  # fmt: skip
     embed_seconds = time.perf_counter() - start
+    report(1.0, "Done")
 
     return EncodeResult(
         output=output,
@@ -119,27 +131,42 @@ def encode(
     )
 
 
-def decode(video: str | Path, password: str) -> str:
+def decode(video: str | Path, password: str, progress: Progress | None = None) -> str:
     """Recover and decrypt the hidden text.
 
     Raises :class:`crypto.errors.DecryptionError` for every failure: no hidden
     message, damaged data or wrong password. Argon2id runs in every case, so
-    the time taken does not reveal which step failed.
+    the time taken does not reveal which step failed. ``progress`` is called as
+    work proceeds (see :data:`Progress`).
     """
+    report = progress or _ignore
     try:
-        container = extract(video)
+        container = extract(video, report)
     except Exception:
         container = b""
-    return open_container(container, password)
+    report(0.95, "Deriving key and decrypting")
+    try:
+        return open_container(container, password)
+    finally:
+        report(1.0, "Done")
 
 
-def extract(video: str | Path) -> bytes:
+def extract(video: str | Path, progress: Progress | None = None) -> bytes:
     """Recover the raw container bytes; raises ``ecc.ExtractionError`` if none is found."""
-    coeffs = np.array([dct_qim.coefficients(f) for f in video_io.read_frames(video)], np.float32)
+    report = progress or _ignore
+    total = max(video_io.probe(video).n_frames, 1)
+    rows = []
+    for frame in video_io.read_frames(video):
+        report(0.7 * len(rows) / total, "Reading the video")
+        rows.append(dct_qim.coefficients(frame))
+    coeffs = np.array(rows, np.float32)
     if coeffs.size == 0:
         raise ecc.ExtractionError()
+    report(0.7, "Looking for a hidden message")
     dither = ecc.dither(coeffs.shape[1])
-    for level, delta in _candidates(coeffs):
+    candidates = _candidates(coeffs)
+    for i, (level, delta) in enumerate(candidates):
+        report(0.75 + 0.2 * i / len(candidates), "Combining copies and correcting errors")
         assembler = ecc.Assembler(ecc.layout(coeffs.shape[1], level))
         for frame_coeffs in coeffs:
             assembler.add(dct_qim.soft_bits(frame_coeffs, delta, dither))
@@ -150,6 +177,10 @@ def extract(video: str | Path) -> bytes:
         if is_well_formed(payload):
             return payload
     raise ecc.ExtractionError()
+
+
+def _ignore(fraction: float, stage: str) -> None:
+    """Default progress callback."""
 
 
 def _candidates(coeffs: np.ndarray) -> list[tuple[Level, int]]:
