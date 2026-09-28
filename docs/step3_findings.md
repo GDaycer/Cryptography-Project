@@ -83,8 +83,8 @@ Combining R copies of each bit (Δ = 32, CRF 23):
 
 ## Recommendation
 
-- **Coefficient (3,3), Δ = 16**, embedding in every block. These are now the
-  defaults in `stego/dct_qim.py` (Δ stays configurable).
+- **Coefficient (3,3), Δ = 16**, embedding in every block (Δ later raised to 26,
+  see below). Δ stays configurable.
 - **CRF 28 is the breaking point** within the quality targets (P/B BER ≈ 0.49).
   Report it as the limitation in test b.
 - **CRF 18–23 is recoverable, but only with far more redundancy than the design
@@ -94,7 +94,26 @@ Combining R copies of each bit (Δ = 32, CRF 23):
   CRF 23: a 10 s clip at 25 fps holds a few KB at CRF 18 and under 1 KB at CRF 23.
   The FFV1 output itself (no recompression) needs almost no redundancy.
 
-## Consequences for step 4 (need a decision)
+## Decisions taken after this step
+
+- **Quality target relaxed to mean SSIM ≥ 0.95** (PSNR ≥ 40 dB unchanged). A follow-up
+  run with coefficient (3,3) chose **Δ = 26**:
+
+  | Δ | PSNR | SSIM mean | SSIM worst clip | P/B BER CRF 18 | CRF 23 | CRF 28 |
+  |---|---|---|---|---|---|---|
+  | 16 | 45.7 | 0.982 | 0.976 | 0.212 | 0.358 | 0.486 |
+  | 24 | 42.1 | 0.961 | 0.947 | 0.101 | 0.216 | 0.419 |
+  | **26** | **41.7** | **0.958** | 0.945 | **0.090** | **0.204** | 0.419 |
+  | 28 | 40.8 | 0.949 | 0.930 | 0.075 | 0.178 | 0.387 |
+
+  At CRF 23 this needs roughly 4× fewer copies per bit than Δ = 16. Visual
+  trade-off: at 2× zoom a faint fine checkerboard shows in flat areas (dark
+  backgrounds, white surfaces, out-of-focus regions); textured areas hide it.
+- **Target range is CRF 18–23**; CRF 28 is reported as the breaking point.
+- The three points below were accepted and are now in `CLAUDE.md` and
+  `docs/design.md`.
+
+## Consequences for step 4
 
 1. **Redundancy has to be a setting**, not a constant: e.g. a robustness level
    ("lossless only" / "survives CRF 18" / "survives CRF 23") that trades

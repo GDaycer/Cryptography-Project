@@ -17,7 +17,7 @@ import numpy as np
 
 BLOCK = 8
 
-DEFAULT_DELTA = 16.0  # largest step meeting SSIM >= 0.98 at full capacity (build step 3)
+DEFAULT_DELTA = 26.0  # largest step meeting mean SSIM >= 0.95 (build step 3)
 DEFAULT_COEFF = (3, 3)  # most robust mid-frequency position in the step 3 sweep
 
 
