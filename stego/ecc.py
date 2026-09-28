@@ -8,8 +8,11 @@ Encoding a payload (the crypto container):
    so losing a whole chunk costs only a few bytes of every codeword, which RS
    repairs as erasures. Each chunk ends with a trailer (K, stream_len) and a
    CRC32 over data and trailer.
-3. Frame f of the ``K * frame_copies`` frames used carries chunk ``f mod K``
-   (copy number ``f div K``).
+3. The ``K * frame_copies`` frames used form rounds of K frames; round c
+   carries copy c of every chunk, in an order shuffled per round (see
+   :func:`slot_chunk`). Without the shuffle, K could match the encoder's
+   I/P/B frame pattern, and some chunks would only ever land on B-frames,
+   where headers rarely survive.
 
 Every frame has two regions at pseudo-random block positions:
 
@@ -71,7 +74,7 @@ class Level:
 
 
 STANDARD = Level(1, "Standard", header_copies=3, bit_copies=1, frame_copies=1)
-ROBUST = Level(2, "Robust", header_copies=24, bit_copies=4, frame_copies=8)
+ROBUST = Level(2, "Robust", header_copies=24, bit_copies=8, frame_copies=8)  # tuned in step 4
 LEVELS = {level.id: level for level in (STANDARD, ROBUST)}
 
 
@@ -117,6 +120,24 @@ def layout(n_blocks: int, level: Level) -> Layout:
         chunk_region=region,
         chunk_bits=(len(region) // level.bit_copies) // 8 * 8,
     )
+
+
+@lru_cache(maxsize=256)
+def _round_order(k: int, copy: int) -> tuple[np.ndarray, np.ndarray]:
+    """Chunk order of round ``copy`` and its inverse (chunk index -> position)."""
+    order = np.random.default_rng([_SEED, 3, k, copy]).permutation(k)
+    return order, np.argsort(order)
+
+
+def slot_chunk(slot: int, k: int) -> tuple[int, int]:
+    """(chunk index, copy number) carried by schedule slot ``slot`` (frame ``slot``)."""
+    copy, position = divmod(slot, k)
+    return int(_round_order(k, copy)[0][position]), copy
+
+
+def chunk_slot(index: int, copy: int, k: int) -> int:
+    """Schedule slot of chunk ``index``, copy ``copy``: the inverse of :func:`slot_chunk`."""
+    return copy * k + int(_round_order(k, copy)[1][index])
 
 
 # -- sizes -------------------------------------------------------------------
@@ -181,7 +202,7 @@ def encode(payload: bytes, n_blocks: int, level: Level) -> Iterator[np.ndarray]:
         chunks.append(_bits(body + struct.pack(">I", zlib.crc32(body))))
 
     for f in range(k * level.frame_copies):
-        index, copy = f % k, f // k
+        index, copy = slot_chunk(f, k)
         bits = filler.integers(0, 2, n_blocks, dtype=np.uint8)
         bits[lay.header_pos] = _bits(_header(index, copy, level))
         bits[lay.chunk_positions(index, copy)] = chunks[index]
@@ -215,8 +236,10 @@ class Assembler:
     """Collects frames, works out which chunk copy each carries, then rebuilds the payload.
 
     A frame is assigned to a chunk copy by its frame header if that validates.
-    Otherwise the decoder uses the schedule (frame f carries chunk f mod K,
-    copy f div K; dropped frames only push f later) to list the few copies the
+    Frames between two such frames are assigned by the schedule when no frame
+    in between was dropped (frame gap equals slot gap). Otherwise the decoder
+    uses the schedule (frame p holds schedule slot p, or
+    a later one if earlier frames were dropped) to list the few copies the
     frame can hold, and accepts one only if the frame's soft values correlate
     overwhelmingly (z > ``Z_MIN``) with that chunk's combined estimate. After
     heavy re-encoding many headers are lost while the chunk data is still
@@ -256,18 +279,25 @@ class Assembler:
             self.frames_used = 0
             return
         k = _estimate_k(known)
-        slots = {p: copy * k + index for p, (index, copy) in known.items() if index < k}
-        for p, (index, copy) in known.items():
-            if index < k:
-                self._accumulate(p, index, copy)
+        slots = {p: chunk_slot(index, copy, k) for p, (index, copy) in known.items() if index < k}
         by_header = len(slots)
+        # Between two frames with known slots and no frame dropped in between
+        # (the frame gap equals the slot gap), every frame's slot is determined.
+        anchors = [(-1, -1), *sorted(slots.items())]
+        for (pa, sa), (pb, sb) in zip(anchors, anchors[1:]):
+            if sb - sa == pb - pa:
+                slots.update({q: sa + (q - pa) for q in range(pa + 1, pb)})
+        by_schedule = len(slots) - by_header
+        for p, slot in slots.items():
+            self._accumulate(p, *slot_chunk(slot, k))
         for _ in range(2):  # the second pass benefits from the first pass's copies
             for p in range(len(self._frames)):
                 if p not in slots and (slot := self._match(p, slots, k)) is not None:
                     slots[p] = slot
-                    self._accumulate(p, slot % k, slot // k)
+                    self._accumulate(p, *slot_chunk(slot, k))
         self.frames_used = len(slots)
-        self.stats = {"frames_by_header": by_header, "frames_by_correlation": len(slots) - by_header}
+        self.stats = {"frames_by_header": by_header, "frames_by_schedule": by_schedule,
+                      "frames_by_correlation": len(slots) - by_header - by_schedule}  # fmt: skip
 
     def _match(self, p: int, slots: dict[int, int], k: int) -> int | None:
         """The schedule slot frame ``p`` most likely carries, if the evidence is overwhelming."""
@@ -282,7 +312,7 @@ class Assembler:
         taken = set(slots.values())
         best, best_z = None, Z_MIN
         for slot in range(max(0, lo - 1), hi + 1):
-            index, copy = slot % k, slot // k
+            index, copy = slot_chunk(slot, k)
             if slot in taken or index not in self.sums:
                 continue
             v = self._chunk_soft(p, index, copy)
@@ -352,15 +382,16 @@ class Assembler:
 def _estimate_k(known: dict[int, tuple[int, int]]) -> int:
     """Number of chunks K that best explains the headers read at frame positions.
 
-    Frame p with header (index, copy) sits at schedule slot copy * K + index,
-    which is p or a little later if earlier frames were dropped.
+    Frame p with header (index, copy) holds schedule slot chunk_slot(index,
+    copy, K), which is p or a little later if earlier frames were dropped.
     """
     p = np.array(list(known))
     index = np.array([h[0] for h in known.values()])
     copy = np.array([h[1] for h in known.values()])
     best_k, best_score = int(index.max()) + 1, -1
     for k in range(int(index.max()) + 1, int(index.max()) + 2 + int(p.max())):
-        drift = copy * k + index - p
+        slots = np.array([chunk_slot(i, c, k) for i, c in zip(index, copy)])
+        drift = slots - p
         score = int(np.count_nonzero((drift >= -1) & (drift <= 0.3 * p + 3)))
         if score > best_score:
             best_k, best_score = k, score

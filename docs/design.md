@@ -57,35 +57,38 @@ The encrypted container is hidden in DCT coefficients of the brightness channel,
 
 1. Convert each frame to YCrCb and use only the Y (brightness) channel. H.264 keeps Y better than the colour channels, which it downsamples.
 2. Split Y into 8×8 blocks and apply the DCT to each block (vectorized `cv2.dct`).
-3. Embed 1 bit per block in the mid-frequency coefficient (3,3) with QIM:
-    - The coefficient is snapped to an even or odd multiple of a step size Δ, depending on the bit.
+3. Embed 1 bit per block in the mid-frequency coefficient (3,3) with dithered QIM:
+    - The coefficient is snapped to an even or odd multiple of a step size Δ, depending on the bit, shifted by a fixed pseudo-random per-block offset (the dither). Without the dither, blocks that H.264 flattens always read as 0; with it they read as random bits, which averaging removes.
     - Δ is the strength setting: higher Δ survives compression better but lowers PSNR and SSIM. Default Δ = 26, the largest step meeting mean SSIM ≥ 0.95 (PSNR ≈ 41.7 dB). Tuning results are in `docs/step3_findings.md`.
     - Mid frequencies survive compression better than high ones and are less visible than low ones.
 4. Apply the inverse DCT, round and clip to 0–255, and convert back to BGR.
 
 ### Error correction and frame-loss resilience
 
-- **Reed-Solomon** (`reedsolo`), e.g. 32 parity bytes per 255-byte block. This is essential: AEAD rejects even one wrong bit, so every error must be fixed before decryption.
-- **Chunking:** the protected payload is split into K chunks. Each frame carries one chunk plus a small header (chunk index, K, CRC32). The header is repeated many times inside the frame, because after re-encoding 10–20 % of raw bits are wrong and a single copy would never decode.
-- **Repetition:** chunks repeat cyclically across the frames used. The decoder combines all copies of each chunk by voting, and only then checks the CRC.
-- **Robustness level:** the number of copies per bit is a user setting. *Standard* is for the FFV1 output as saved (almost no repetition, near-full capacity). *Robust* survives H.264 re-encoding up to CRF 23 at a much lower capacity.
+- **Reed-Solomon** (`reedsolo`), 32 parity bytes per 255-byte codeword. This is essential: AEAD rejects even one wrong bit, so every error must be fixed before decryption.
+- **Chunking:** the RS stream is striped byte by byte over K chunks, so a lost chunk costs only a few bytes of every codeword. Each chunk carries a trailer (K, stream length) and a CRC32.
+- **Frame header:** each frame carries one chunk copy plus a small header (chunk index, copy number, CRC-16), repeated many times inside the frame, because after re-encoding 10–30 % of raw bits are wrong.
+- **Repetition:** frames come in rounds of K; each round carries one copy of every chunk, in an order shuffled per round (otherwise K could line up with the encoder's I/P/B pattern and some chunks would only ever sit on B-frames). The decoder soft-combines all copies of each chunk and only then checks the CRC.
+- **Robustness level:** the number of copies per bit is a user setting. *Standard* (1 copy) is for the FFV1 output as saved, at near-full capacity. *Robust* (8 copies per frame × 8 frames = 64) survives H.264 re-encoding up to CRF 23 at about 1/90 of the capacity.
 - **Interleaving** spreads each chunk's bits across the frame, so a damaged region causes scattered, correctable errors. Each copy of a chunk uses a different block order, because copies at the same position in neighbouring frames fail together.
 
 ### Extraction
 
-1. Read each frame's Y channel, apply the DCT, and read each bit from the QIM coefficient.
-2. Decode each frame's chunk header by combining its copies inside the frame.
-3. Combine the copies of each chunk across frames by voting, check the CRC, then Reed-Solomon decode.
-4. Parse the container header, derive the key with Argon2id, and decrypt.
+1. Read each frame's Y channel, apply the DCT, and turn each block's coefficient into a soft value (how close it is to the 0-grid or the 1-grid).
+2. Find Δ and the robustness level: try each candidate and keep those under which frame headers validate.
+3. Assign frames to chunk copies: by header where it validates; otherwise by the schedule when no frame was dropped in between, or by correlating the frame with each possible chunk.
+4. Sum the soft values of all copies, check each chunk's CRC, then Reed-Solomon decode, marking the least confident bytes as erasures if needed.
+5. Parse the container header, derive the key with Argon2id, and decrypt.
 
 ### Capacity
 
-A 640×480 frame has 4,800 blocks, so about 600 raw bytes per frame. Error correction and repetition reduce the usable amount, far more at the Robust level; the exact figures are measured in test f. The Encrypt tab shows the maximum text length for the uploaded video.
+A 640×480 frame has 4,800 blocks, so about 600 raw bytes per frame. At the Standard level about 500 bytes per frame remain after headers and Reed-Solomon; at the Robust level about 5.4 bytes per frame (a 10-second clip at 25 fps holds about 1.3 KB of text). The exact figures are measured in test f. The Encrypt tab shows the maximum text length for the uploaded video.
 
 ### Output
 
 - Container: AVI with the FFV1 lossless codec, so saving the file adds no damage.
-- The original audio is muxed back in with ffmpeg.
+- The original audio is muxed back in with ffmpeg, as 16-bit PCM.
+- FFV1 stores the frames as BGR (`bgr0`), bit for bit. FFV1 in a YUV format would round away the hidden bits.
 - Only as many frames as the payload needs are modified, to keep encryption fast.
 
 ## 4. System architecture

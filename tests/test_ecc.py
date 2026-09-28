@@ -83,7 +83,7 @@ def test_whole_chunk_lost_is_repaired_as_erasures() -> None:
     frames = soft_frames(payload, ROBUST)
     k = len(frames) // ROBUST.frame_copies
     assert k >= 16  # one chunk is then at most 16 bytes of each codeword
-    kept = [f for i, f in enumerate(frames) if i % k != 3]  # every copy of chunk 3 lost
+    kept = [f for i, f in enumerate(frames) if ecc.slot_chunk(i, k)[0] != 3]  # all copies of chunk 3
     asm = ecc.Assembler(ecc.layout(N, ROBUST))
     for f in kept:
         asm.add(f)
@@ -149,7 +149,7 @@ def test_frames_without_headers_are_assigned_by_correlation() -> None:
     for f in frames:
         asm.add(f)
     assert asm.result() == payload
-    assert asm.stats["frames_by_correlation"] > asm.stats["frames_by_header"]
+    assert asm.stats["frames_by_header"] < len(frames) // 3
 
 
 def test_unmodified_frames_after_payload_are_ignored() -> None:

@@ -35,11 +35,8 @@ CRFS = [18, 23, 28]
 DELTA = int(dct_qim.DEFAULT_DELTA)
 
 CONFIGS = {  # Level(id, name, header_copies, bit_copies, frame_copies)
-    "R4 M8 H24": Level(2, "Robust", 24, 4, 8),
     "R8 M4 H24": Level(2, "Robust", 24, 8, 4),
-    "R4 M8 H32": Level(2, "Robust", 32, 4, 8),
-    "R8 M8 H24": Level(2, "Robust", 24, 8, 8),
-    "R4 M16 H24": Level(2, "Robust", 24, 4, 16),
+    "R8 M8 H24": Level(2, "Robust", 24, 8, 8),  # chosen: stego.ecc.ROBUST
 }
 PAYLOADS_PER_CLIP = 3
 
@@ -66,7 +63,8 @@ def decode_known(path: Path, level: Level, n_modified: int) -> dict:
     except ecc.ExtractionError:
         ok = False
     stats = asm.stats
-    return {"ok": ok, "header_rate": asm.frames_used / n_modified,
+    return {"ok": ok, "header_rate": stats.get("frames_by_header", 0) / n_modified,
+            "frames_assigned": asm.frames_used / n_modified,
             "chunks_bad_crc": stats.get("chunks_bad_crc", np.nan),
             "chunks_missing": stats.get("chunks_missing", np.nan),
             "bytes_corrected": stats["bytes_corrected"] / stats["codewords"] if ok else np.nan}
@@ -101,6 +99,7 @@ def main() -> None:
     df.to_csv(RESULTS / "robust_tuning.csv", index=False)
     summary = df.groupby(["config", "crf"]).agg(
         success=("ok", "mean"), header_rate=("header_rate", "mean"),
+        assigned=("frames_assigned", "mean"),
         bad_crc=("chunks_bad_crc", "mean"), corrected_per_cw=("bytes_corrected", "max"),
         frames=("frames_modified", "first"))  # fmt: skip
     print(summary.round(3).to_string())
