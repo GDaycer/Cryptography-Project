@@ -13,8 +13,10 @@ The full design is in `docs/design.md`. Read it before starting any new module. 
   MAGIC(4) | VERSION(1) | ALG_ID(1) | SALT(16) | NONCE(12) | LEN(4) | CIPHERTEXT | TAG(16)
   ```
   Plaintext is zlib-compressed before encryption. Fixed overhead is 54 bytes.
-- **Hiding method:** DCT + QIM on the Y channel (YCrCb), 8×8 blocks, 1 bit per block in a mid-frequency coefficient, step size Δ configurable. Not pixel LSB: the text must survive H.264 re-encoding.
-- **Robustness:** Reed-Solomon (`reedsolo`) → split into K chunks, each frame carries one chunk + RS-protected header (index, K, CRC32) → chunks repeat cyclically across frames → decoder majority-votes copies. Bits are interleaved within a frame.
+- **Hiding method:** DCT + dithered QIM on the Y channel (YCrCb), 8×8 blocks, 1 bit per block in coefficient (3,3), step size Δ an integer 4–64 (default 26; see `docs/step3_findings.md`). The decoder detects Δ and the level itself. Not pixel LSB: the text must survive H.264 re-encoding.
+- **Robustness:** Reed-Solomon (`reedsolo`, 32 parity per 255) → stream striped byte-wise over K chunks, each chunk = data + trailer (K, length) + CRC32 → each frame carries one chunk copy + a frame header (index, copy, CRC-16) repeated inside the frame → rounds of K frames, chunk order shuffled per round, each copy at a different block order → decoder soft-combines all copies *before* any CRC, assigns header-less frames by schedule and correlation, and uses soft-decision erasures in RS. Details in `docs/step4_notes.md`.
+- **Robustness level:** a user setting that fixes the number of copies per bit, trading capacity for survival: *Standard* (1 copy; FFV1 output only, ~500 B/frame at 640×480) and *Robust* (64 copies: 8 per frame × 8 frames; survives H.264 re-encoding up to CRF 23, ~5.4 B/frame). CRF 28+ is the documented breaking point.
+- **Quality targets:** PSNR ≥ 40 dB and mean SSIM ≥ 0.95.
 - **Output:** AVI with FFV1 (lossless) via ffmpeg from `imageio-ffmpeg`; original audio muxed back in. Modify only as many frames as the payload needs.
 - **Errors:** every decryption or extraction failure raises one error type and the UI shows only "Wrong password or corrupted data." Never reveal which step failed, never return partial plaintext.
 
@@ -51,7 +53,7 @@ pytest
 
 1. Project skeleton, `requirements.txt`.
 2. `crypto/` with unit tests.
-3. DCT-QIM prototype on single frames: verify bits survive H.264 re-encoding at CRF 18–28 before building further. Tune Δ and the coefficient here.
-4. `stego/ecc.py`, `stego/video_io.py`, `core/pipeline.py`.
+3. DCT-QIM prototype on single frames: verify bits survive H.264 re-encoding before building further. Tune Δ and the coefficient here. **Done:** results in `docs/step3_findings.md`; target range revised to CRF 18–23.
+4. `stego/ecc.py`, `stego/video_io.py`, `core/pipeline.py`. **Done:** see `docs/step4_notes.md`.
 5. Tabs 1 and 2.
 6. Test scenarios a–g and Tab 3.

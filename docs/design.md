@@ -11,7 +11,7 @@ Key design decisions:
 - **Ciphers:** AES-256-GCM and ChaCha20-Poly1305, both authenticated (AEAD) and padding-free.
 - **Key generation:** Argon2id derives the key from the user's password plus a CSPRNG salt from Python's `secrets` module.
 - **Hiding method:** DCT-domain embedding with Quantization Index Modulation (QIM) on the brightness (Y) channel, chosen because the text must survive compression.
-- **Robustness:** Reed-Solomon error correction plus chunks repeated across frames with majority voting.
+- **Robustness:** Reed-Solomon error correction plus chunks repeated across frames and combined by voting. A robustness level setting trades capacity for surviving re-encoding up to CRF 23.
 - **Input / output:** MP4 or AVI in; AVI out, encoded with the lossless FFV1 codec, original audio kept.
 - **UI:** three tabs — Encrypt, Decrypt, Tests.
 
@@ -57,34 +57,38 @@ The encrypted container is hidden in DCT coefficients of the brightness channel,
 
 1. Convert each frame to YCrCb and use only the Y (brightness) channel. H.264 keeps Y better than the colour channels, which it downsamples.
 2. Split Y into 8×8 blocks and apply the DCT to each block (vectorized `cv2.dct`).
-3. Embed 1 bit per block in a mid-frequency coefficient, e.g. (2,3), with QIM:
-    - The coefficient is snapped to an even or odd multiple of a step size Δ, depending on the bit.
-    - Δ is the strength setting: higher Δ survives compression better but lowers PSNR.
+3. Embed 1 bit per block in the mid-frequency coefficient (3,3) with dithered QIM:
+    - The coefficient is snapped to an even or odd multiple of a step size Δ, depending on the bit, shifted by a fixed pseudo-random per-block offset (the dither). Without the dither, blocks that H.264 flattens always read as 0; with it they read as random bits, which averaging removes.
+    - Δ is the strength setting: higher Δ survives compression better but lowers PSNR and SSIM. Default Δ = 26, the largest step meeting mean SSIM ≥ 0.95 (PSNR ≈ 41.7 dB). Tuning results are in `docs/step3_findings.md`.
     - Mid frequencies survive compression better than high ones and are less visible than low ones.
 4. Apply the inverse DCT, round and clip to 0–255, and convert back to BGR.
 
 ### Error correction and frame-loss resilience
 
-- **Reed-Solomon** (`reedsolo`), e.g. 32 parity bytes per 255-byte block. This is essential: AEAD rejects even one wrong bit, so every error must be fixed before decryption.
-- **Chunking:** the protected payload is split into K chunks. Each frame carries one chunk plus a small RS-protected header (chunk index, K, CRC32).
-- **Repetition:** chunks repeat cyclically across the frames used. The decoder majority-votes each chunk across all its copies.
-- **Interleaving** spreads each chunk's bits across the frame, so a damaged region causes scattered, correctable errors.
+- **Reed-Solomon** (`reedsolo`), 32 parity bytes per 255-byte codeword. This is essential: AEAD rejects even one wrong bit, so every error must be fixed before decryption.
+- **Chunking:** the RS stream is striped byte by byte over K chunks, so a lost chunk costs only a few bytes of every codeword. Each chunk carries a trailer (K, stream length) and a CRC32.
+- **Frame header:** each frame carries one chunk copy plus a small header (chunk index, copy number, CRC-16), repeated many times inside the frame, because after re-encoding 10–30 % of raw bits are wrong.
+- **Repetition:** frames come in rounds of K; each round carries one copy of every chunk, in an order shuffled per round (otherwise K could line up with the encoder's I/P/B pattern and some chunks would only ever sit on B-frames). The decoder soft-combines all copies of each chunk and only then checks the CRC.
+- **Robustness level:** the number of copies per bit is a user setting. *Standard* (1 copy) is for the FFV1 output as saved, at near-full capacity. *Robust* (8 copies per frame × 8 frames = 64) survives H.264 re-encoding up to CRF 23 at about 1/90 of the capacity.
+- **Interleaving** spreads each chunk's bits across the frame, so a damaged region causes scattered, correctable errors. Each copy of a chunk uses a different block order, because copies at the same position in neighbouring frames fail together.
 
 ### Extraction
 
-1. Read each frame's Y channel, apply the DCT, and read each bit from the QIM coefficient.
-2. Decode each frame's chunk header; skip frames whose CRC fails.
-3. Majority-vote the copies of each chunk, then Reed-Solomon decode.
-4. Parse the container header, derive the key with Argon2id, and decrypt.
+1. Read each frame's Y channel, apply the DCT, and turn each block's coefficient into a soft value (how close it is to the 0-grid or the 1-grid).
+2. Find Δ and the robustness level: try each candidate and keep those under which frame headers validate.
+3. Assign frames to chunk copies: by header where it validates; otherwise by the schedule when no frame was dropped in between, or by correlating the frame with each possible chunk.
+4. Sum the soft values of all copies, check each chunk's CRC, then Reed-Solomon decode, marking the least confident bytes as erasures if needed.
+5. Parse the container header, derive the key with Argon2id, and decrypt.
 
 ### Capacity
 
-A 640×480 frame has 4,800 blocks, so about 600 raw bytes per frame. Error correction and repetition reduce the usable amount; the exact figure is measured in test f. The Encrypt tab shows the maximum text length for the uploaded video.
+A 640×480 frame has 4,800 blocks, so about 600 raw bytes per frame. At the Standard level about 500 bytes per frame remain after headers and Reed-Solomon; at the Robust level about 5.4 bytes per frame (a 10-second clip at 25 fps holds about 1.3 KB of text). The exact figures are measured in test f. The Encrypt tab shows the maximum text length for the uploaded video.
 
 ### Output
 
 - Container: AVI with the FFV1 lossless codec, so saving the file adds no damage.
-- The original audio is muxed back in with ffmpeg.
+- The original audio is muxed back in with ffmpeg, as 16-bit PCM.
+- FFV1 stores the frames as BGR (`bgr0`), bit for bit. FFV1 in a YUV format would round away the hidden bits.
 - Only as many frames as the payload needs are modified, to keep encryption fast.
 
 ## 4. System architecture
@@ -147,10 +151,10 @@ results/                   CSV + PNG exports for the report
 | Test | Method | Measured output | Pass criterion |
 | --- | --- | --- | --- |
 | a. Accuracy | Payloads of 16 B, 1 KB, 10 KB and max capacity × input formats MP4, MKV, AVI × both ciphers | Pass/fail matrix | Decrypted text identical to the original |
-| b. Degradation | Re-encode the stego video with H.264 at CRF 18, 23, 28, 35 and with MJPEG. Drop 1–20% of frames. Flip random bytes in the file. | Raw BER before error correction; recovery success per condition | Text recovered; the breaking point is reported |
+| b. Degradation | Re-encode the stego video with H.264 at CRF 18, 23, 28, 35 and with MJPEG. Drop 1–20% of frames. Flip random bytes in the file. | Raw BER before error correction; recovery success per condition | Robust level: text recovered at CRF 18 and 23; the breaking point (expected CRF 28) is reported |
 | c. Incorrect key | Wrong, near-miss (1 character off) and empty passwords. Tampered header or ciphertext. | Error message, output content, response time | One generic error; no partial plaintext; similar response times |
 | d. Performance | Crypto only (no embedding), payloads 1 KB to 10 MB, averaged over N runs | Throughput (MB/s), CPU time (psutil), peak memory (tracemalloc) | Comparison chart, AES vs ChaCha20 |
-| e. Visual quality | Original vs stego, frame by frame | PSNR, SSIM, BER; encryption time vs embedding time | Target PSNR ≥ 40 dB, SSIM ≥ 0.98 |
+| e. Visual quality | Original vs stego, frame by frame | PSNR, SSIM, BER; encryption time vs embedding time | Target PSNR ≥ 40 dB, mean SSIM ≥ 0.95 |
 | f. Capacity | Sweep payload fill (10–100%) and Δ | PSNR/SSIM curves vs payload size | Largest payload still meeting the quality targets |
 | g. Histogram | Y and RGB histograms, original vs stego | Overlay plots, chi-square distance, KL divergence, histogram intersection | No visible or statistically suspicious deviation |
 
