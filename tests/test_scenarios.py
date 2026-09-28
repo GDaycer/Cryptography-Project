@@ -1,0 +1,96 @@
+"""Tests for the scenarios package: each test a-g runs on a short sample and exports its results."""
+
+from pathlib import Path
+
+import pytest
+
+from core import pipeline
+from scenarios import (a_accuracy, b_degradation, c_incorrect_key, d_performance, e_visual_quality,
+                       f_capacity, g_histogram, samples)  # fmt: skip
+from scenarios.base import ScenarioResult
+from stego import video_io
+
+
+@pytest.fixture(scope="module")
+def clips(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    return samples.ensure(3.0, cache=tmp_path_factory.mktemp("samples"))
+
+
+def check_export(result: ScenarioResult, tmp_path: Path) -> None:
+    paths = result.save(tmp_path)
+    assert any(p.suffix == ".csv" for p in paths) and any(p.suffix == ".png" for p in paths)
+    assert all(p.exists() and p.stat().st_size > 0 for p in paths)
+    assert result.verdict and not result.table.empty
+
+
+def test_samples_are_deterministic_and_complete(clips: dict[str, Path], tmp_path: Path) -> None:
+    assert set(clips) == {"MP4", "MKV", "AVI"}
+    for path in clips.values():
+        info = video_io.probe(path)
+        assert (info.width, info.height, info.n_frames, info.has_audio) == (640, 480, 75, True)
+    again = samples.ensure(3.0, cache=tmp_path, formats=("AVI",))["AVI"]
+    first = next(video_io.read_frames(clips["AVI"]))
+    assert (next(video_io.read_frames(again)) == first).all()
+
+
+def test_a_accuracy(clips: dict[str, Path], tmp_path: Path) -> None:
+    result = a_accuracy.run(clips, payloads={"16 B": 16, "max": None})
+    assert result.passed and set(result.table["result"]) == {"pass"}
+    assert len(result.table) == 3 * 2 * 2
+    check_export(result, tmp_path)
+
+
+def test_a_marks_oversized_payloads(clips: dict[str, Path]) -> None:
+    result = a_accuracy.run({"MP4": clips["MP4"]}, pipeline.ROBUST, {"10 KB": 10240}, ciphers=(a_accuracy.Algorithm.AES_256_GCM,))
+    assert list(result.table["result"]) == ["too large"]
+
+
+def test_b_degradation(clips: dict[str, Path], tmp_path: Path) -> None:
+    result = b_degradation.run(clips["MP4"], text_bytes=40, crfs=(18,), drop_rates=(0.05,), byte_flips=())
+    table = result.table.set_index("condition")
+    assert result.passed
+    assert table.loc["No degradation", "ber_before_ecc"] == 0 and table.loc["No degradation", "recovered"]
+    assert table.loc["H.264 CRF 18", "ber_before_ecc"] > table.loc["H.264 CRF 18", "ber_after_combining"]
+    check_export(result, tmp_path)
+
+
+def test_c_incorrect_key(clips: dict[str, Path], tmp_path: Path) -> None:
+    result = c_incorrect_key.run(clips["MP4"], pipeline.STANDARD, runs=1)
+    assert result.table["correct"].all()
+    failing = result.table[result.table["expected"] == "generic error"]
+    assert (failing["output"] == "—").all()
+    check_export(result, tmp_path)
+
+
+def test_near_miss_changes_one_character() -> None:
+    assert c_incorrect_key.near_miss("abc") == "abd"
+
+
+def test_d_performance(tmp_path: Path) -> None:
+    result = d_performance.run({"1 KB": 1024, "100 KB": 100 * 1024}, runs=2)
+    assert len(result.table) == 2 * 2 * 2  # sizes x ciphers x encrypt/decrypt
+    assert (result.table["throughput_MBps"] > 0).all()
+    assert "key_derivation" in result.extra_tables
+    check_export(result, tmp_path)
+
+
+def test_e_visual_quality(clips: dict[str, Path], tmp_path: Path) -> None:
+    result = e_visual_quality.run(clips["MP4"], text_bytes=60)
+    assert result.passed
+    assert set(result.table.columns) >= {"frame", "psnr_db", "ssim", "ber"}
+    check_export(result, tmp_path)
+
+
+def test_f_capacity(clips: dict[str, Path], tmp_path: Path) -> None:
+    result = f_capacity.run(clips["MP4"], deltas=(26,), fills=(0.5, 1.0))
+    assert result.table["decoded"].all()
+    assert result.table["fill_actual"].iloc[-1] > 0.95
+    assert result.table["psnr_video_db"].iloc[0] > result.table["psnr_video_db"].iloc[-1]
+    check_export(result, tmp_path)
+
+
+def test_g_histogram(clips: dict[str, Path], tmp_path: Path) -> None:
+    result = g_histogram.run(clips["MP4"], fill=0.5)
+    assert list(result.table["channel"]) == ["Y", "B", "G", "R"]
+    assert (result.table["intersection"] > 0.8).all()
+    check_export(result, tmp_path)

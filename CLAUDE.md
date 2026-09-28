@@ -55,5 +55,5 @@ pytest
 2. `crypto/` with unit tests.
 3. DCT-QIM prototype on single frames: verify bits survive H.264 re-encoding before building further. Tune Δ and the coefficient here. **Done:** results in `docs/step3_findings.md`; target range revised to CRF 18–23.
 4. `stego/ecc.py`, `stego/video_io.py`, `core/pipeline.py`. **Done:** see `docs/step4_notes.md`.
-5. Tabs 1 and 2.
-6. Test scenarios a–g and Tab 3.
+5. Tabs 1 and 2. **Done** (`.streamlit/config.toml` raises the upload limit for large FFV1 files).
+6. Test scenarios a–g and Tab 3. **Done:** results and findings in `docs/step6_results.md`.

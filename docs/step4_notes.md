@@ -69,4 +69,5 @@ faster than the pixel count: at 640×480 Robust holds 5.4 bytes/frame, at
 - A 20 s 1080p FFV1 output is about 0.5 GB. Streamlit's default upload limit
   is 200 MB, so decrypting such a file needs `server.maxUploadSize` raised in
   `.streamlit/config.toml`.
-- Encode and decode take 15–30 s at 1080p; the UI needs a progress indicator.
+- Encode and decode take a few seconds at 640×480 (15–30 s at 1080p). `encode` and `decode` accept a `progress(fraction, stage)` callback for a progress bar.
+- Robust needs at least ~480×360; below that `encode` raises "too small" and `max_text_bytes` returns 0. 240p is out of scope for Robust.

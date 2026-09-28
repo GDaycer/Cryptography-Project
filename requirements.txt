@@ -15,8 +15,7 @@ reedsolo>=1.7
 scikit-image>=0.24
 psutil>=6.0
 pandas>=2.2
-plotly>=5.24
-matplotlib>=3.9  # static PNG exports for the report
+matplotlib>=3.9  # charts: shown in the app and exported as PNG
 
 # Tests
 pytest>=8.3

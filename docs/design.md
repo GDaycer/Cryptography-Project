@@ -119,25 +119,27 @@ results/                   CSV + PNG exports for the report
 | reedsolo | Reed-Solomon error correction |
 | scikit-image | SSIM |
 | psutil | CPU time in the performance test |
-| pandas, plotly | Result tables and charts |
+| pandas, matplotlib | Result tables and charts (the same figure is shown in the app and exported as PNG) |
 
 ## 5. User interface
 
 ### Tab 1: Encrypt
 
 1. Choose the cipher: AES-256-GCM or ChaCha20-Poly1305 (radio button).
-2. Enter the secret text.
-3. Enter the password. No need to enter twice.
-4. Upload an MP4 or AVI video. A capacity meter shows the maximum text length for this video.
+2. Choose the robustness level: Robust (default) or Standard.
+3. Upload an MP4 or AVI video. The tab shows the maximum text length for this video and level, or warns if the resolution is too small for Robust.
+4. Enter the secret text and the password (no need to enter it twice). An "Advanced" section sets Δ.
 5. Click Encrypt. A progress bar runs through key derivation, encryption and embedding.
-6. Download the stego video as .avi.
-7. A summary shows encryption time, embedding time and PSNR.
+6. A summary shows encryption time, embedding time, PSNR and the number of frames changed.
+7. Download the stego video as .avi.
+
+The message, password and Δ are in a form, so the button submits them together (Streamlit otherwise commits a typed value only on Enter or blur, which can swallow the first click).
 
 ### Tab 2: Decrypt
 
 1. Upload the stego video. AVI, MP4 and MKV are accepted, so a recompressed copy also works.
 2. Enter the password. The cipher is read from the header, so the user does not choose it.
-3. Click Decrypt. On success the text is shown.
+3. Click Decrypt. A progress bar runs through reading the video, finding the message, error correction and decryption. On success the text is shown with a copy button.
 4. Any failure (wrong password, damaged data, no hidden message) shows one generic message: "Wrong password or corrupted data."
 
 ### Tab 3: Tests
@@ -162,7 +164,10 @@ Notes:
 
 - Crypto time is measured separately from embedding time in tests d and e. Embedding dominates and would otherwise hide the AES vs ChaCha20 difference.
 - Test b measures BER both before and after error correction, which shows how much of the robustness comes from Reed-Solomon and voting.
-- Built-in samples are generated synthetically at a fixed seed, so results are repeatable between runs.
+- Built-in samples are generated synthetically at a fixed seed, so results are repeatable between runs: a 10 s, 640×480 pan across photos bundled with scikit-image, as MP4, MKV and AVI.
+- Test c also reports a video with no hidden message; it answers faster (nothing to combine) and is outside the timing criterion, since the unkeyed embedding lets anyone with the software check for a message anyway.
+- Test g compares against a mild H.264 CRF 18 re-encode of the original as a baseline for "statistically suspicious", and reports histogram roughness (see `docs/step6_results.md`).
+- Results of the default runs are summarised in `docs/step6_results.md`.
 
 ## 7. Risks, limitations and assumptions
 

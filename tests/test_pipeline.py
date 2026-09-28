@@ -135,3 +135,34 @@ def test_other_input_formats(tmp_path: Path, suffix: str, codec: str) -> None:
     src = write_clip(tmp_path / f"in{suffix}", textured_frames(16, seed=5), codec=codec)
     res = pipeline.encode(src, TEXT, PW, output=tmp_path / "o.avi", level=pipeline.STANDARD)
     assert pipeline.decode(res.output, PW) == TEXT
+
+
+def test_progress_is_reported(clip: Path, tmp_path: Path) -> None:
+    seen: list[tuple[float, str]] = []
+    res = pipeline.encode(clip, TEXT, PW, output=tmp_path / "p.avi", level=pipeline.STANDARD,
+                          progress=lambda f, s: seen.append((f, s)))  # fmt: skip
+    fractions = [f for f, _ in seen]
+    assert fractions[0] == 0.0 and fractions[-1] == 1.0 and fractions == sorted(fractions)
+    assert len(seen) > 10
+
+    seen.clear()
+    assert pipeline.decode(res.output, PW, progress=lambda f, s: seen.append((f, s))) == TEXT
+    fractions = [f for f, _ in seen]
+    assert fractions[-1] == 1.0 and fractions == sorted(fractions)
+    assert {"Reading the video", "Deriving key and decrypting"} <= {s for _, s in seen}
+
+
+def test_progress_reaches_end_on_failure(clip: Path) -> None:
+    seen: list[float] = []
+    with pytest.raises(DecryptionError):
+        pipeline.decode(clip, PW, progress=lambda f, s: seen.append(f))
+    assert seen[-1] == 1.0
+
+
+def test_too_small_for_robust(tmp_path: Path) -> None:
+    small = write_clip(tmp_path / "small.mp4", textured_frames(20, 320, 240), audio=False)
+    assert pipeline.max_text_bytes(small, pipeline.ROBUST) == 0
+    with pytest.raises(ValueError, match="too small"):
+        pipeline.encode(small, "hi", PW, output=tmp_path / "o.avi", level=pipeline.ROBUST)
+    res = pipeline.encode(small, "hi", PW, output=tmp_path / "o.avi", level=pipeline.STANDARD)
+    assert pipeline.decode(res.output, PW) == "hi"

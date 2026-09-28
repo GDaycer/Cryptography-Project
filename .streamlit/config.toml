@@ -1,0 +1,7 @@
+[server]
+# Lossless FFV1 stego videos are large (about 40 MB for 10 s at 640x480,
+# 0.5 GB for 20 s at 1080p); Streamlit's default limit is 200 MB.
+maxUploadSize = 2048
+
+[browser]
+gatherUsageStats = false

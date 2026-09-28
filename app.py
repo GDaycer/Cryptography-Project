@@ -3,18 +3,269 @@
 All logic lives in importable modules; this file only handles the UI.
 """
 
+import tempfile
+from pathlib import Path
+
 import streamlit as st
+
+from core import pipeline
+from crypto.ciphers import Algorithm
+from crypto.errors import GENERIC_MESSAGE, DecryptionError
+from scenarios import (a_accuracy, b_degradation, c_incorrect_key, d_performance, e_visual_quality,
+                       f_capacity, g_histogram, samples)  # fmt: skip
+from scenarios.base import ScenarioResult
+from stego import dct_qim
+
+LEVEL_LABELS = {
+    "Robust: survives re-encoding (H.264 up to CRF 23)": pipeline.ROBUST,
+    "Standard: much more text, only if the file is shared unchanged": pipeline.STANDARD,
+}
+DEFAULT_DELTA = int(dct_qim.DEFAULT_DELTA)
+
+
+def work_dir() -> Path:
+    """A temporary folder for this browser session's uploads and outputs."""
+    if "work_dir" not in st.session_state:
+        st.session_state.work_dir = tempfile.mkdtemp(prefix="svs_")
+    return Path(st.session_state.work_dir)
+
+
+def save_upload(upload) -> Path:  # noqa: ANN001 - Streamlit UploadedFile
+    """Write an uploaded file to disk once and return its path."""
+    path = work_dir() / f"{upload.file_id}{Path(upload.name).suffix.lower()}"
+    if not path.exists():
+        path.write_bytes(upload.getbuffer())
+    return path
+
+
+def forget_if_new_file(upload, tab: str, keys: list[str]) -> None:  # noqa: ANN001
+    """Clear a tab's previous result when a different file is uploaded."""
+    file_id = upload.file_id if upload is not None else None
+    if st.session_state.get(f"{tab}_file") != file_id:
+        st.session_state[f"{tab}_file"] = file_id
+        for key in keys:
+            st.session_state.pop(key, None)
+
+
+@st.cache_data(show_spinner="Measuring capacity...")
+def capacity(path: str, level_id: int) -> int:
+    """Maximum text length in bytes for this video and level (cached per file)."""
+    return pipeline.max_text_bytes(path, pipeline.LEVELS[level_id])
+
+
+def progress_callback(bar):  # noqa: ANN001, ANN201 - Streamlit progress element
+    """Adapt a Streamlit progress bar to the pipeline's progress(fraction, stage) callback."""
+    return lambda fraction, stage: bar.progress(min(max(fraction, 0.0), 1.0), text=stage)
+
+
+def encrypt_tab() -> None:
+    """Tab 1: hide an encrypted message in a video."""
+    algorithm = st.radio("Cipher", list(Algorithm), format_func=lambda a: a.label, horizontal=True)
+    level = LEVEL_LABELS[st.radio("Robustness", list(LEVEL_LABELS))]
+    upload = st.file_uploader("Video", type=["mp4", "avi"], key="encrypt_upload")
+    forget_if_new_file(upload, "encrypt", ["encrypt_result"])
+
+    limit = None
+    if upload is not None:
+        limit = capacity(str(save_upload(upload)), level.id)
+        if limit == 0:
+            st.warning(f"This video's resolution is too small for the {level.name} level. "
+                       "Use at least 480×360, or choose Standard.")  # fmt: skip
+        else:
+            st.info(f"This video holds up to **{limit:,} bytes** of text at the {level.name} level "
+                    "(about as many characters of plain English; text usually compresses, "
+                    "so somewhat more may fit).")  # fmt: skip
+
+    # A form submits every field together with the button. Outside a form,
+    # Streamlit commits a typed value only on Enter or blur, which can swallow
+    # the first click.
+    with st.form("encrypt_form", border=False):
+        text = st.text_area("Secret message", height=150)
+        password = st.text_input("Password", type="password")
+        with st.expander("Advanced"):
+            delta = st.slider("Embedding strength Δ", pipeline.MIN_DELTA, pipeline.MAX_DELTA,
+                              DEFAULT_DELTA, help="Higher survives compression better but changes "
+                              "the picture more. The decoder detects it automatically.")  # fmt: skip
+        submitted = st.form_submit_button("Encrypt", type="primary")
+
+    if submitted:
+        missing = [name for name, value in [("a video", upload), ("a message", text),
+                                            ("a password", password)] if not value]  # fmt: skip
+        if missing:
+            st.warning(f"Please add {' and '.join(missing)}.")
+        elif limit:
+            if len(text.encode("utf-8")) > limit:
+                st.caption("The message is longer than the guaranteed capacity; trying anyway.")
+            bar = st.progress(0.0, text="Starting")
+            try:
+                st.session_state.encrypt_result = pipeline.encode(
+                    save_upload(upload), text, password, algorithm,
+                    output=work_dir() / f"{Path(upload.name).stem}_stego.avi",
+                    level=level, delta=delta, progress=progress_callback(bar))
+            except ValueError as exc:
+                st.session_state.pop("encrypt_result", None)
+                st.error(str(exc))
+            bar.empty()
+
+    result = st.session_state.get("encrypt_result")
+    if result is not None:
+        st.success(f"Message hidden with {result.algorithm.label} ({result.level.name} level).")
+        cols = st.columns(4)
+        cols[0].metric("Encryption", f"{result.crypto_seconds:.2f} s")
+        cols[1].metric("Embedding", f"{result.embed_seconds:.1f} s")
+        cols[2].metric("PSNR", f"{result.psnr_db:.1f} dB")
+        cols[3].metric("Frames changed", f"{result.frames_modified} / {result.frames_total}")
+        size_mb = result.output.stat().st_size / 1e6
+        with open(result.output, "rb") as data:
+            st.download_button(f"Download stego video ({size_mb:.0f} MB, .avi)", data,
+                               file_name=result.output.name, mime="video/x-msvideo")  # fmt: skip
+
+
+def decrypt_tab() -> None:
+    """Tab 2: recover the message from a stego video."""
+    with st.form("decrypt_form", border=False):
+        upload = st.file_uploader("Stego video", type=["avi", "mp4", "mkv"], key="decrypt_upload",
+                                  help="The .avi from the Encrypt tab, or a re-encoded copy.")  # fmt: skip
+        password = st.text_input("Password", type="password", key="decrypt_password")
+        st.caption("The cipher and settings are read from the video, so there is nothing else to choose.")
+        submitted = st.form_submit_button("Decrypt", type="primary")
+
+    forget_if_new_file(upload, "decrypt", ["decrypted", "decrypt_failed"])
+    if submitted:
+        if not (upload and password):
+            st.warning("Please upload a video and enter the password.")
+            return
+        bar = st.progress(0.0, text="Starting")
+        try:
+            st.session_state.decrypted = pipeline.decode(save_upload(upload), password,
+                                                         progress=progress_callback(bar))  # fmt: skip
+            st.session_state.decrypt_failed = False
+        except DecryptionError:
+            st.session_state.decrypted = None
+            st.session_state.decrypt_failed = True
+        bar.empty()
+
+    if st.session_state.get("decrypt_failed"):
+        st.error(GENERIC_MESSAGE)
+    elif st.session_state.get("decrypted") is not None:
+        st.success("Message recovered.")
+        st.code(st.session_state.decrypted, language=None, wrap_lines=True)
+
+
+def level_choice(key: str, default: str = "Robust"):  # noqa: ANN201
+    """A compact Robust/Standard selector."""
+    name = st.radio("Robustness level", ["Robust", "Standard"], horizontal=True, key=key,
+                    index=["Robust", "Standard"].index(default))  # fmt: skip
+    return pipeline.ROBUST if name == "Robust" else pipeline.STANDARD
+
+
+def test_videos() -> dict[str, Path] | None:
+    """The videos the tests run on: the built-in samples or an upload."""
+    source = st.radio("Video source", ["Built-in samples (MP4, MKV, AVI; 10 s, 640×480)", "Upload a video"],
+                      horizontal=True)  # fmt: skip
+    if source.startswith("Built-in"):
+        with st.spinner("Preparing the sample clips (first time only)..."):
+            return samples.ensure(10.0)
+    upload = st.file_uploader("Video for the tests", type=["mp4", "avi", "mkv"], key="tests_upload")
+    if upload is None:
+        st.info("Upload a video to run the tests on it.")
+        return None
+    return {Path(upload.name).suffix.lstrip(".").upper() or "Video": save_upload(upload)}
+
+
+def show_result(result: ScenarioResult) -> None:
+    """Verdict, tables, charts and CSV/PNG downloads of a finished test."""
+    {True: st.success, False: st.error, None: st.info}[result.passed](result.verdict)
+    st.dataframe(result.table, hide_index=True, use_container_width=True)
+    for name, table in result.extra_tables.items():
+        st.caption(name.replace("_", " ").capitalize())
+        st.dataframe(table, hide_index=True, use_container_width=True)
+    for fig in result.figures.values():
+        st.pyplot(fig, clear_figure=False)
+    paths = result.save()
+    cols = st.columns(min(len(paths), 4))
+    for i, path in enumerate(paths):
+        with open(path, "rb") as data:
+            cols[i % len(cols)].download_button(path.suffix[1:].upper() + ": " + path.stem.split("_", 2)[-1],
+                                                data, file_name=path.name, key=f"dl_{path.name}")  # fmt: skip
+
+
+def run_test(key: str, runner) -> None:  # noqa: ANN001
+    """A Run button that executes ``runner(progress)`` and keeps the result in the session."""
+    if st.button("Run", key=f"run_{key}", type="primary"):
+        bar = st.progress(0.0, text="Starting")
+        try:
+            st.session_state[f"result_{key}"] = runner(progress_callback(bar))
+        except ValueError as exc:
+            st.error(str(exc))
+        bar.empty()
+    if (result := st.session_state.get(f"result_{key}")) is not None:
+        show_result(result)
+
+
+def tests_tab() -> None:
+    """Tab 3: the seven test scenarios, with results exported as CSV and PNG."""
+    videos = test_videos()
+    if videos is None:
+        return
+    video = videos.get("MP4", next(iter(videos.values())))
+    st.caption(f"Tests b–g use {video.name}. Results are also saved to the results/ folder.")
+
+    with st.expander("a. Accuracy: payload sizes × formats × ciphers"):
+        level = level_choice("a_level", "Standard")
+        chosen = st.multiselect("Payloads", list(a_accuracy.PAYLOADS), list(a_accuracy.PAYLOADS))
+        run_test("a", lambda prog: a_accuracy.run(videos, level, {k: a_accuracy.PAYLOADS[k] for k in chosen},
+                                                  progress=prog))  # fmt: skip
+
+    with st.expander("b. Degradation: re-encoding, frame loss, file damage"):
+        level = level_choice("b_level")
+        c1, c2, c3 = st.columns(3)
+        crfs = c1.multiselect("H.264 CRF", [18, 23, 28, 35], list(b_degradation.CRFS))
+        drops = c2.multiselect("Frames dropped", [0.01, 0.05, 0.1, 0.2], list(b_degradation.DROP_RATES),
+                               format_func=lambda r: f"{r:.0%}")  # fmt: skip
+        flips = c3.multiselect("Bytes flipped", [10, 100, 1000], list(b_degradation.BYTE_FLIPS))
+        text_bytes = st.number_input("Message length (bytes)", 16, 5000, 300, key="b_bytes")
+        run_test("b", lambda prog: b_degradation.run(video, level, int(text_bytes), tuple(crfs), tuple(drops),
+                                                     tuple(flips), progress=prog))  # fmt: skip
+
+    with st.expander("c. Incorrect key: wrong passwords and tampering"):
+        level = level_choice("c_level")
+        runs = st.slider("Runs per case", 1, 5, 3, key="c_runs")
+        run_test("c", lambda prog: c_incorrect_key.run(video, level, runs, progress=prog))
+
+    with st.expander("d. Performance: AES-256-GCM vs ChaCha20-Poly1305 (crypto only)"):
+        sizes = st.multiselect("Payload sizes", list(d_performance.SIZES), list(d_performance.SIZES))
+        runs = st.slider("Runs", 1, 10, 5, key="d_runs")
+        run_test("d", lambda prog: d_performance.run({k: d_performance.SIZES[k] for k in sizes}, runs,
+                                                     progress=prog))  # fmt: skip
+
+    with st.expander("e. Visual quality: PSNR, SSIM, BER per frame"):
+        level = level_choice("e_level")
+        text_bytes = st.number_input("Message length (bytes)", 16, 100_000, 500, key="e_bytes")
+        run_test("e", lambda prog: e_visual_quality.run(video, level, int(text_bytes), progress=prog))
+
+    with st.expander("f. Capacity: payload fill × Δ"):
+        level = level_choice("f_level")
+        deltas = st.multiselect("Δ values", [8, 12, 16, 20, 26, 32, 40, 48], list(f_capacity.DELTAS))
+        fills = st.multiselect("Payload fill", [0.1, 0.25, 0.5, 0.75, 1.0], list(f_capacity.FILLS),
+                               format_func=lambda f: f"{f:.0%}")  # fmt: skip
+        run_test("f", lambda prog: f_capacity.run(video, level, tuple(sorted(deltas)), tuple(sorted(fills)),
+                                                  progress=prog))  # fmt: skip
+
+    with st.expander("g. Histogram: original vs stego"):
+        level = level_choice("g_level")
+        fill = st.slider("Payload fill", 0.1, 1.0, 1.0, 0.05, key="g_fill")
+        run_test("g", lambda prog: g_histogram.run(video, level, fill, progress=prog))
+
 
 st.set_page_config(page_title="Secure Video Share", layout="centered")
 st.title("Secure Video Share")
+st.caption("Hide a password-encrypted message inside a video.")
 
-encrypt_tab, decrypt_tab, tests_tab = st.tabs(["Encrypt", "Decrypt", "Tests"])
-
-with encrypt_tab:
-    st.info("Not implemented yet (build step 5).")
-
-with decrypt_tab:
-    st.info("Not implemented yet (build step 5).")
-
-with tests_tab:
-    st.info("Not implemented yet (build step 6).")
+tab1, tab2, tab3 = st.tabs(["Encrypt", "Decrypt", "Tests"])
+with tab1:
+    encrypt_tab()
+with tab2:
+    decrypt_tab()
+with tab3:
+    tests_tab()
