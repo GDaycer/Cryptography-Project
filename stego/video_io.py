@@ -91,6 +91,16 @@ def reencode_h264(src: str | Path, dst: str | Path, crf: int) -> None:
     subprocess.run(cmd, check=True, capture_output=True)
 
 
+def reencode_mjpeg(src: str | Path, dst: str | Path, quality: int = 5) -> None:
+    """Re-encode a video as MJPEG AVI (``quality`` 2 = best ... 31 = worst), keeping the audio."""
+    cmd = [
+        FFMPEG, "-y", "-loglevel", "error", "-i", str(src),
+        "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "mjpeg", "-q:v", str(quality),
+        "-pix_fmt", "yuvj420p", "-c:a", "pcm_s16le", str(dst),
+    ]  # fmt: skip
+    subprocess.run(cmd, check=True, capture_output=True)
+
+
 def _pipe_frames(cmd: list[str], frames: Iterable[np.ndarray], width: int, height: int) -> None:
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     assert proc.stdin is not None
