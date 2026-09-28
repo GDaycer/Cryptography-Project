@@ -164,7 +164,10 @@ Notes:
 
 - Crypto time is measured separately from embedding time in tests d and e. Embedding dominates and would otherwise hide the AES vs ChaCha20 difference.
 - Test b measures BER both before and after error correction, which shows how much of the robustness comes from Reed-Solomon and voting.
-- Built-in samples are generated synthetically at a fixed seed, so results are repeatable between runs.
+- Built-in samples are generated synthetically at a fixed seed, so results are repeatable between runs: a 10 s, 640×480 pan across photos bundled with scikit-image, as MP4, MKV and AVI.
+- Test c also reports a video with no hidden message; it answers faster (nothing to combine) and is outside the timing criterion, since the unkeyed embedding lets anyone with the software check for a message anyway.
+- Test g compares against a mild H.264 CRF 18 re-encode of the original as a baseline for "statistically suspicious", and reports histogram roughness (see `docs/step6_results.md`).
+- Results of the default runs are summarised in `docs/step6_results.md`.
 
 ## 7. Risks, limitations and assumptions
 

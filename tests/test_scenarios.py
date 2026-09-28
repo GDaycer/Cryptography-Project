@@ -49,7 +49,7 @@ def test_b_degradation(clips: dict[str, Path], tmp_path: Path) -> None:
     result = b_degradation.run(clips["MP4"], text_bytes=40, crfs=(18,), drop_rates=(0.05,), byte_flips=())
     table = result.table.set_index("condition")
     assert result.passed
-    assert table.loc["None", "ber_before_ecc"] == 0 and table.loc["None", "recovered"]
+    assert table.loc["No degradation", "ber_before_ecc"] == 0 and table.loc["No degradation", "recovered"]
     assert table.loc["H.264 CRF 18", "ber_before_ecc"] > table.loc["H.264 CRF 18", "ber_after_combining"]
     check_export(result, tmp_path)
 
