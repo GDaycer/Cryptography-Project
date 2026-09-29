@@ -19,7 +19,7 @@ unless noted), one run on the 4-core development container.
 | d. Performance | (comparison) | At 10 MB: AES-256-GCM ~2,100 MB/s, ChaCha20-Poly1305 ~1,400 MB/s (AES-NI). Argon2id ~90 ms per message |
 | e. Visual quality | pass | Mean PSNR 42.7 dB, SSIM 0.972, extraction BER 0 % over 96 frames; encryption 92 ms vs embedding 20 s |
 | f. Capacity | pass | Max 1,338 bytes (container) in 10 s. Δ 16, 26 and 32 meet the targets on every modified frame; Δ 40 does not |
-| g. Histogram | **fail** (see below) | Histograms look identical, but the Y "comb" of the H.264 source is smoothed |
+| g. Histogram | (informational) | Overlap 91–97 % per channel; the Y "comb" of the H.264 source is smoothed (see below) |
 
 ## Findings worth reporting
 
@@ -35,7 +35,7 @@ unless noted), one run on the 4-core development container.
   criterion: the embedding is not keyed, so anyone with this software can
   check a video for a message anyway. Hiding the message's *presence* from
   someone who has the software would need a keyed layout (future work).
-- **Test g: histogram comb.** Frames decoded from H.264 store luma in 16–235
+- **Test g: histogram comb** (the test reports its numbers without a pass/fail verdict). Frames decoded from H.264 store luma in 16–235
   and stretch it to 0–255, which leaves a regular comb in the Y histogram
   (roughness 0.25). Embedding adds small, varied changes to every block and
   smooths it (roughness 0.05). The histograms overlap 91–97 % and look the

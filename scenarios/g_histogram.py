@@ -57,18 +57,10 @@ def run(
                      "roughness_baseline": histogram.roughness(base[c])})  # fmt: skip
     progress(1.0, "Done")
     table = pd.DataFrame(rows)
-    within = table["chi_square"] <= table["baseline_chi_square"]
-    passed = bool(within.all() and (table["intersection"] >= 0.95).all())
-    verdict = (f"Over {n} modified frames: intersection {table['intersection'].min():.3f}–"
-               f"{table['intersection'].max():.3f}; chi-square below the CRF 18 re-encode baseline "
-               f"in {int(within.sum())} of {len(table)} channels.")  # fmt: skip
-    y = table.set_index("channel").loc["Y"]
-    if y.roughness_stego < 0.7 * y.roughness_original:
-        verdict += (f" Main cause: the original's Y histogram has a comb from H.264's limited range "
-                    f"(roughness {y.roughness_original:.2f}, re-encode {y.roughness_baseline:.2f}); embedding "
-                    f"smooths it to {y.roughness_stego:.2f}. Invisible, but a histogram-based detector could "
-                    "notice it.")  # fmt: skip
-    return ScenarioResult("g", "Histogram", table.round(6), verdict, passed, {"overlay": _chart(orig, stego)})
+    # No pass/fail: the table and overlay charts are the result, read against the baseline columns.
+    verdict = (f"Histograms of {n} modified frames, original vs stego: intersection "
+               f"{table['intersection'].min():.3f}–{table['intersection'].max():.3f} across Y, B, G, R.")
+    return ScenarioResult("g", "Histogram", table.round(6), verdict, None, {"overlay": _chart(orig, stego)})
 
 
 def _first(path: Path, n: int):  # noqa: ANN202

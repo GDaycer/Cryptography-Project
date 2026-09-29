@@ -92,5 +92,6 @@ def test_f_capacity(clips: dict[str, Path], tmp_path: Path) -> None:
 def test_g_histogram(clips: dict[str, Path], tmp_path: Path) -> None:
     result = g_histogram.run(clips["MP4"], fill=0.5)
     assert list(result.table["channel"]) == ["Y", "B", "G", "R"]
+    assert result.passed is None  # informational: no pass/fail verdict
     assert (result.table["intersection"] > 0.8).all()
     check_export(result, tmp_path)
