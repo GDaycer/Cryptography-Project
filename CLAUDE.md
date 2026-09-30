@@ -17,7 +17,7 @@ The full design is in `docs/design.md`. Read it before starting any new module. 
 - **Robustness:** Reed-Solomon (`reedsolo`, 32 parity per 255) → stream striped byte-wise over K chunks, each chunk = data + trailer (K, length) + CRC32 → each frame carries one chunk copy + a frame header (index, copy, CRC-16) repeated inside the frame → rounds of K frames, chunk order shuffled per round, each copy at a different block order → decoder soft-combines all copies *before* any CRC, assigns header-less frames by schedule and correlation, and uses soft-decision erasures in RS. Details in `docs/step4_notes.md`.
 - **Robustness level:** a user setting that fixes the number of copies per bit, trading capacity for survival: *Standard* (1 copy; FFV1 output only, ~500 B/frame at 640×480) and *Robust* (64 copies: 8 per frame × 8 frames; survives H.264 re-encoding up to CRF 23, ~5.4 B/frame). CRF 28+ is the documented breaking point.
 - **Quality targets:** PSNR ≥ 40 dB and mean SSIM ≥ 0.95.
-- **Output:** AVI with FFV1 (lossless) via ffmpeg from `imageio-ffmpeg`; original audio muxed back in. Modify only as many frames as the payload needs.
+- **Output:** AVI with FFV1 (lossless codec) in YUV 4:4:4, limited range, BT.601, via ffmpeg from `imageio-ffmpeg`; original audio muxed back in. Not RGB: VLC shows FFV1 RGB with a yellowish cast. The BGR→YUV step rounds by ≤ 2 levels, which flips no hidden bits. Modify only as many frames as the payload needs.
 - **Errors:** every decryption or extraction failure raises one error type and the UI shows only "Wrong password or corrupted data." Never reveal which step failed, never return partial plaintext.
 
 ## Structure
