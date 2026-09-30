@@ -2,8 +2,8 @@
 
 Each test is a module in `scenarios/` returning a table, charts and a
 verdict. The Tests tab runs them with editable parameters, shows the results
-and offers every CSV and PNG for download; they are also written to
-`results/` (gitignored). The built-in samples (`scenarios/samples.py`) are a
+and writes every table as CSV and every chart as PNG to `results/`
+(gitignored). The built-in samples (`scenarios/samples.py`) are a
 10 s, 640×480 pan across photos bundled with scikit-image, with a moving
 textured square, light noise and a 440 Hz tone, generated from a fixed seed
 as MP4 (H.264), MKV (H.264) and AVI (MJPEG).

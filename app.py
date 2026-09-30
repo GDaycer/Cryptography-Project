@@ -174,7 +174,7 @@ def test_videos() -> dict[str, Path] | None:
 
 
 def show_result(result: ScenarioResult) -> None:
-    """Verdict, tables, charts and CSV downloads of a finished test."""
+    """Verdict, tables and charts of a finished test; the files are saved to results/."""
     {True: st.success, False: st.error, None: st.info}[result.passed](result.verdict)
     st.dataframe(result.table, hide_index=True, width="stretch")
     for name, table in result.extra_tables.items():
@@ -182,12 +182,7 @@ def show_result(result: ScenarioResult) -> None:
         st.dataframe(table, hide_index=True, width="stretch")
     for fig in result.figures.values():
         st.pyplot(fig, clear_figure=False)
-    paths = [p for p in result.save() if p.suffix == ".csv"]  # PNGs are still saved to results/
-    cols = st.columns(min(len(paths), 4))
-    for i, path in enumerate(paths):
-        with open(path, "rb") as data:
-            cols[i % len(cols)].download_button(path.suffix[1:].upper() + ": " + path.stem.split("_", 2)[-1],
-                                                data, file_name=path.name, key=f"dl_{path.name}")  # fmt: skip
+    result.save()  # CSV and PNG files go to results/
 
 
 def run_test(key: str, runner) -> None:  # noqa: ANN001
