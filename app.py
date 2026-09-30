@@ -176,10 +176,10 @@ def test_videos() -> dict[str, Path] | None:
 def show_result(result: ScenarioResult) -> None:
     """Verdict, tables, charts and CSV downloads of a finished test."""
     {True: st.success, False: st.error, None: st.info}[result.passed](result.verdict)
-    st.dataframe(result.table, hide_index=True, use_container_width=True)
+    st.dataframe(result.table, hide_index=True, width="stretch")
     for name, table in result.extra_tables.items():
         st.caption(name.replace("_", " ").capitalize())
-        st.dataframe(table, hide_index=True, use_container_width=True)
+        st.dataframe(table, hide_index=True, width="stretch")
     for fig in result.figures.values():
         st.pyplot(fig, clear_figure=False)
     paths = [p for p in result.save() if p.suffix == ".csv"]  # PNGs are still saved to results/
