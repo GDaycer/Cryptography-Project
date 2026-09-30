@@ -70,6 +70,8 @@ def run(
                          **_measure(degraded, kept, reference_bits, reference_chunks, res, level, text)})  # fmt: skip
     progress(1.0, "Done")
     table = pd.DataFrame(rows)
+    if (table["note"].fillna("") == "").all():  # only used when a damaged file could not be processed
+        table = table.drop(columns="note")
     recovered = dict(zip(table["condition"], table["recovered"]))
     passed = all(recovered.get(f"H.264 CRF {c}", False) for c in (18, 23) if c in crfs)
     failing = [c for c in sorted(crfs) if not recovered.get(f"H.264 CRF {c}", True)]

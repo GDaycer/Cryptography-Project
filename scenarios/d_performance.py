@@ -37,7 +37,7 @@ def run(
             dec = measure(lambda: cipher.decrypt(key, nonce, sealed, b"aad"), runs)
             for op, m in (("encrypt", enc), ("decrypt", dec)):
                 rows.append({"cipher": alg.label, "operation": op, "payload": label, "bytes": n,
-                             "mean_ms": m.wall_seconds * 1e3, "throughput_MBps": m.throughput(n),
+                             "avg_time_ms": m.wall_seconds * 1e3, "throughput_MB_per_s": m.throughput(n),
                              "cpu_ms": m.cpu_seconds * 1e3, "peak_memory_MB": m.peak_bytes / 1e6,
                              "runs": runs})  # fmt: skip
     progress(len(sizes) * len(ciphers) / steps, "Argon2id key derivation")
@@ -46,12 +46,12 @@ def run(
     progress(1.0, "Done")
 
     table = pd.DataFrame(rows)
-    kdf_table = pd.DataFrame([{"operation": "Argon2id (64 MiB, 3 passes)", "mean_ms": kdf.wall_seconds * 1e3,
+    kdf_table = pd.DataFrame([{"operation": "Argon2id (64 MiB, 3 passes)", "avg_time_ms": kdf.wall_seconds * 1e3,
                                "cpu_ms": kdf.cpu_seconds * 1e3, "runs": kdf.runs}])  # fmt: skip
-    for col in ("mean_ms", "throughput_MBps", "cpu_ms", "peak_memory_MB"):
+    for col in ("avg_time_ms", "throughput_MB_per_s", "cpu_ms", "peak_memory_MB"):
         table[col] = table[col].round(3)
     big = table[(table["operation"] == "encrypt") & (table["bytes"] == max(sizes.values()))]
-    speeds = ", ".join(f"{r.cipher} {r.throughput_MBps:,.0f} MB/s" for r in big.itertuples())
+    speeds = ", ".join(f"{r.cipher} {r.throughput_MB_per_s:,.0f} MB/s" for r in big.itertuples())
     verdict = (f"Encryption throughput at {max(sizes, key=sizes.get)}: {speeds}. "
                f"Argon2id adds {kdf.wall_seconds * 1e3:.0f} ms per message regardless of size.")  # fmt: skip
     return ScenarioResult("d", "Performance", table, verdict, None, {"throughput": _chart(table)},
@@ -62,7 +62,7 @@ def _chart(table: pd.DataFrame):  # noqa: ANN202
     fig, axes = figure(2, width=5.2, height=3.6)
     for ax, op in zip(axes, ("encrypt", "decrypt")):
         for color, (alg, rows) in zip(SERIES, table[table["operation"] == op].groupby("cipher", sort=False)):
-            ax.plot(rows["bytes"], rows["throughput_MBps"], color=color, linewidth=2, marker="o",
+            ax.plot(rows["bytes"], rows["throughput_MB_per_s"], color=color, linewidth=2, marker="o",
                     markersize=5, label=alg)  # fmt: skip
         ax.set_xscale("log")
         ax.set_xticks(sorted(set(table["bytes"])), list(dict.fromkeys(table["payload"])), fontsize=8)
