@@ -146,7 +146,7 @@ The message, password and Δ are in a form, so the button submits them together 
 
 - **Video source:** built-in generated samples (MP4, MKV, AVI) by default, or an uploaded video.
 - **One section per test (a–g):** a Run button, parameter inputs, a results table and charts.
-- **Export:** each result downloads as CSV and PNG for the report. Results are also shown in the UI.
+- **Export:** each result is shown in the UI and saved to `results/` as CSV and PNG for the report.
 
 ## 6. Test scenarios
 
