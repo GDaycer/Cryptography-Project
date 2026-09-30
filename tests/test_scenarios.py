@@ -69,7 +69,7 @@ def test_near_miss_changes_one_character() -> None:
 def test_d_performance(tmp_path: Path) -> None:
     result = d_performance.run({"1 KB": 1024, "100 KB": 100 * 1024}, runs=2)
     assert len(result.table) == 2 * 2 * 2  # sizes x ciphers x encrypt/decrypt
-    assert (result.table["throughput_MB_per_s"] > 0).all()
+    assert (result.table["throughput_Byte_ps"] > 0).all()
     assert "key_derivation" in result.extra_tables
     check_export(result, tmp_path)
 
