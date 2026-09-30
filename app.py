@@ -204,7 +204,6 @@ def tests_tab() -> None:
     if videos is None:
         return
     video = videos.get("MP4", next(iter(videos.values())))
-    st.caption(f"Tests b–g use {video.name}. Results are also saved to the results/ folder.")
 
     with st.expander("a. Accuracy: payload sizes × formats × ciphers"):
         level = level_choice("a_level", "Standard")
