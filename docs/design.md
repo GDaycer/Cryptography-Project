@@ -88,7 +88,7 @@ A 640×480 frame has 4,800 blocks, so about 600 raw bytes per frame. At the Stan
 
 - Container: AVI with the FFV1 lossless codec, so saving the file adds no damage.
 - The original audio is muxed back in with ffmpeg, as 16-bit PCM.
-- FFV1 stores the frames as BGR (`bgr0`), bit for bit. FFV1 in a YUV format would round away the hidden bits.
+- FFV1 stores the frames as YUV 4:4:4 (limited range, BT.601), the layout players expect. An earlier RGB (`bgr0`) output was bit-exact, but VLC displayed it with a yellowish cast. The BGR→YUV conversion rounds pixels by at most 2 levels (0.4 on average), which flips no hidden bits; all tests pass on this output.
 - Only as many frames as the payload needs are modified, to keep encryption fast.
 
 ## 4. System architecture

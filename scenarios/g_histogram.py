@@ -47,10 +47,10 @@ def run(
     for c in histogram.CHANNELS:
         rows.append({"channel": c,
                      "chi_square": histogram.chi_square(orig[c], stego[c]),
-                     "kl_divergence_bits": histogram.kl_divergence(orig[c], stego[c]),
+                     "kl_divergence": histogram.kl_divergence(orig[c], stego[c]),
                      "intersection": histogram.intersection(orig[c], stego[c]),
                      "baseline_chi_square": histogram.chi_square(orig[c], base[c]),
-                     "baseline_kl_divergence_bits": histogram.kl_divergence(orig[c], base[c]),
+                     "baseline_kl_divergence": histogram.kl_divergence(orig[c], base[c]),
                      "baseline_intersection": histogram.intersection(orig[c], base[c]),
                      "roughness_original": histogram.roughness(orig[c]),
                      "roughness_stego": histogram.roughness(stego[c]),

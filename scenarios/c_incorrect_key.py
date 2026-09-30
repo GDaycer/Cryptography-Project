@@ -80,19 +80,19 @@ def run(
                          "timed": path != video,
                          "error_message": " | ".join(sorted(errors)) or "—",
                          "output": "—" if text_out is None else text_out,
-                         "correct": correct, "mean_s": statistics.mean(times),
-                         "std_s": statistics.stdev(times) if runs > 1 else 0.0})  # fmt: skip
+                         "correct": correct, "avg_response_time_s": statistics.mean(times),
+                         "response_time_std_s": statistics.stdev(times) if runs > 1 else 0.0})  # fmt: skip
     progress(1.0, "Done")
     table = pd.DataFrame(rows)
     failing = table[table["expected"] == "generic error"]
     timed = failing[failing["timed"]]
-    ratio = float(timed["mean_s"].max() / timed["mean_s"].min())
+    ratio = float(timed["avg_response_time_s"].max() / timed["avg_response_time_s"].min())
     passed = bool(table["correct"].all()) and ratio <= MAX_TIME_RATIO
     verdict = (f"{int(failing['correct'].sum())} of {len(failing)} failure cases gave only "
                f'"{GENERIC_MESSAGE}" with no text; wrong-password and tampering cases answered within '
                f"×{ratio:.2f} of each other (limit ×{MAX_TIME_RATIO}).")  # fmt: skip
-    table["mean_s"] = table["mean_s"].round(3)
-    table["std_s"] = table["std_s"].round(3)
+    table["avg_response_time_s"] = table["avg_response_time_s"].round(3)
+    table["response_time_std_s"] = table["response_time_std_s"].round(3)
     return ScenarioResult("c", "Incorrect key", table, verdict, passed, {"response_time": _chart(table)})
 
 
@@ -100,13 +100,13 @@ def _chart(table: pd.DataFrame):  # noqa: ANN202
     fig, (ax,) = figure(1, width=9, height=3.6)
     y = np.arange(len(table))[::-1]
     colors = [SERIES[2] if e == "text" else SERIES[0] for e in table["expected"]]
-    ax.barh(y, table["mean_s"], xerr=table["std_s"], color=colors, height=0.6,
+    ax.barh(y, table["avg_response_time_s"], xerr=table["response_time_std_s"], color=colors, height=0.6,
             error_kw={"ecolor": INK_MUTED, "elinewidth": 1})  # fmt: skip
     ax.set_yticks(y, table["case"], fontsize=8)
-    for yi, t, ok in zip(y, table["mean_s"], table["correct"]):
+    for yi, t, ok in zip(y, table["avg_response_time_s"], table["correct"]):
         ax.annotate(f"{t:.2f} s {'✓' if ok else '✗'}", (t, yi), xytext=(4, -3), textcoords="offset points",
                     fontsize=8, color=GOOD if ok else "#d03b3b")  # fmt: skip
     ax.set_xlabel("decode time (s), mean ± std")
-    ax.set_xlim(0, float(table["mean_s"].max()) * 1.3)
+    ax.set_xlim(0, float(table["avg_response_time_s"].max()) * 1.3)
     title(ax, "Response time per case (control in green)")
     return fig

@@ -1,9 +1,13 @@
 """Frame reading and writing through the ffmpeg binary bundled with imageio-ffmpeg.
 
-Stego output is AVI with the FFV1 codec in ``bgr0`` pixel format, which stores
-the BGR frames bit for bit. (FFV1 in a YUV format would round the colour
-conversion and damage the hidden bits.) The source audio is muxed back in as
-16-bit PCM, which every AVI player supports.
+Stego output is AVI with the lossless FFV1 codec in YUV 4:4:4 (limited range,
+BT.601), the layout players expect for standard-definition video. FFV1 stores
+that YUV exactly; only the BGR to YUV conversion rounds, by at most 2 levels
+(0.4 on average), which does not flip hidden bits. (FFV1 as RGB, ``bgr0`` or
+``gbrp``, would be bit-exact, but VLC shows it with a yellowish cast.) AVI
+cannot store colour tags, so players assume BT.601; for HD sizes some players
+assume BT.709 instead, which would tint the picture slightly. The source audio
+is muxed back in as 16-bit PCM, which every AVI player supports.
 """
 
 import re
@@ -69,7 +73,7 @@ def write_ffv1(
     fps: float,
     audio_from: str | Path | None = None,
 ) -> None:
-    """Write BGR frames losslessly to an FFV1 AVI, copying audio from ``audio_from``."""
+    """Write BGR frames to an FFV1 AVI (YUV 4:4:4), copying audio from ``audio_from``."""
     cmd = [
         FFMPEG, "-y", "-loglevel", "error",
         "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}", "-r", f"{fps:.6g}",
@@ -77,7 +81,8 @@ def write_ffv1(
     ]  # fmt: skip
     if audio_from is not None:
         cmd += ["-i", str(audio_from), "-map", "0:v:0", "-map", "1:a:0?", "-c:a", "pcm_s16le"]
-    cmd += ["-c:v", "ffv1", "-level", "3", "-pix_fmt", "bgr0", str(out_path)]
+    cmd += ["-vf", "scale=out_color_matrix=bt601:out_range=tv",
+            "-c:v", "ffv1", "-level", "3", "-pix_fmt", "yuv444p", str(out_path)]  # fmt: skip
     _pipe_frames(cmd, frames, width, height)
 
 

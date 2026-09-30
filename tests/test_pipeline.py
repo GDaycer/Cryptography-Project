@@ -44,10 +44,14 @@ def test_output_properties(encoded: dict, kind: str) -> None:
 
 
 def test_only_needed_frames_are_modified(clip: Path, encoded: dict) -> None:
+    # Every frame gets the small BGR -> YUV 4:4:4 rounding of the output file
+    # (PSNR ~55 dB); only frames carrying data get the embedding (~43 dB).
+    from metrics.quality import psnr
+
     res = encoded["standard"]
     original = list(video_io.read_frames(clip))
     stego = list(video_io.read_frames(res.output))
-    changed = [i for i, (a, b) in enumerate(zip(original, stego)) if (a != b).any()]
+    changed = [i for i, (a, b) in enumerate(zip(original, stego)) if psnr(a, b) < 50]
     assert changed == list(range(res.frames_modified))
 
 
