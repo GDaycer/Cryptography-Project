@@ -551,7 +551,7 @@ Payload & ms & MB/s & ms & MB/s \\
 
 Fig.~\ref{fig:example} shows what the change looks like. The original and stego frames cannot be told apart at normal size. The largest pixel change in this frame is 7 brightness levels out of 255, and the average change is 1.8 levels. At 4$\times$ zoom, a faint checkerboard texture, the $(3,3)$ basis pattern, is visible in flat dark areas; textured areas hide it.
 
-The time split confirms why the two are measured separately: encryption took 0.12~s, almost all of it Argon2id, while embedding took 14.2~s (Fig.~\ref{fig:etime} in Appendix~\ref{app:extra}). The test's embedding time includes per-frame quality measurements; a normal encryption in the user interface embeds the same clip in about 3~s (Fig.~\ref{fig:ui}).
+The time split confirms why the two are measured separately: encryption took 0.12~s, almost all of it Argon2id, while embedding took 14.2~s (Fig.~\ref{fig:etime} in Appendix~\ref{app:extra}). The test's embedding time includes per-frame quality measurements; without them, the user interface hid a short message in the same clip (24 modified frames) in 2.8~s, with 0.20~s for encryption (Fig.~\ref{fig:ui}).
 
 \begin{figure}[!t]
 \centering
