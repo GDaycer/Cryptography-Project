@@ -575,7 +575,7 @@ The time split confirms why the two are measured separately: encryption took 0.1
 \item The quality \emph{of each modified frame} depends only on $\Dq$ and stays the same at every payload size: about 42.7~dB and 0.97 at $\Dq = 26$.
 \item The quality \emph{of the whole video} falls as the payload grows, because a larger payload modifies more frames: at $\Dq = 26$ the whole-video PSNR drops from 49.4~dB at 10\,\% fill (32 modified frames) to 42.3~dB at 100\,\% (248 frames), and the SSIM from 0.996 to 0.967.
 \end{itemize}
-So, as the payload increases, PSNR and SSIM decrease, but they decrease towards the per-frame value set by $\Dq$, never below it. $\Dq$ = 16, 26 and 32 meet both targets at every fill level, $\Dq = 32$ with only a small margin (SSIM 0.953). $\Dq = 40$ fails the SSIM target on every modified frame (0.93--0.94) and the PSNR target (39.0~dB) as well. The capacity is therefore limited by the length of the video and the robustness level, not by quality, as long as $\Dq \le 32$.
+So, as the payload increases, PSNR and SSIM decrease, but they decrease towards the per-frame value set by $\Dq$, never below it. $\Dq$ = 16, 26 and 32 meet both targets at every fill level, $\Dq = 32$ with only a small margin (SSIM 0.953). $\Dq = 40$ fails the SSIM target on every modified frame (0.93--0.94) and the PSNR target (39.0~dB) as well. Table~\ref{tab:capfull} compares the four step sizes at full capacity. The capacity is therefore limited by the length of the video and the robustness level, not by quality, as long as $\Dq \le 32$.
 
 \begin{table}[!t]
 \centering
@@ -590,6 +590,22 @@ Fill & Bytes & Frames & PSNR & SSIM & PSNR & SSIM \\
 50\,\% & 669 & 128 & 42.67 & 0.969 & 44.89 & 0.984 \\
 75\,\% & 1,003 & 192 & 42.67 & 0.968 & 43.34 & 0.975 \\
 100\,\% & 1,338 & 248 & 42.65 & 0.967 & 42.31 & 0.967 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!t]
+\centering
+\caption{Test f: Quality at Full Capacity (1,338 Bytes, 248 Modified Frames)}\label{tab:capfull}
+\begin{tabular}{@{}rccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Modified frames} & \multicolumn{2}{c}{Whole video} & Meets \\
+$\Dq$ & PSNR & SSIM & PSNR & SSIM & targets \\
+\midrule
+16 & 46.68 & 0.985 & 45.82 & 0.985 & yes \\
+26 & 42.65 & 0.967 & 42.31 & 0.967 & yes \\
+32 & 40.94 & 0.953 & 40.72 & 0.954 & yes \\
+40 & 38.98 & 0.931 & 38.86 & 0.932 & no \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -804,7 +820,7 @@ File & What it checks \\
 \end{table}
 
 \section{Additional Results}\label{app:extra}
-Fig.~\ref{fig:etime} shows the time split from test~e. Table~\ref{tab:capfull} lists the full capacity sweep of test~f for all four step sizes at 100\,\% fill.
+Fig.~\ref{fig:etime} shows the time split from test~e.
 
 \begin{figure}[H]
 \centering
@@ -812,22 +828,6 @@ Fig.~\ref{fig:etime} shows the time split from test~e. Table~\ref{tab:capfull} l
 \caption{Test e: time spent on encryption (Argon2id and AEAD) compared with embedding (error correction, DCT-QIM and video input/output, including per-frame quality measurements).}
 \label{fig:etime}
 \end{figure}
-
-\begin{table}[H]
-\centering
-\caption{Test f: Quality at Full Capacity (1,338 Bytes, 248 Modified Frames)}\label{tab:capfull}
-\begin{tabular}{@{}rccccc@{}}
-\toprule
- & \multicolumn{2}{c}{Modified frames} & \multicolumn{2}{c}{Whole video} & Meets \\
-$\Dq$ & PSNR & SSIM & PSNR & SSIM & targets \\
-\midrule
-16 & 46.68 & 0.985 & 45.82 & 0.985 & yes \\
-26 & 42.65 & 0.967 & 42.31 & 0.967 & yes \\
-32 & 40.94 & 0.953 & 40.72 & 0.954 & yes \\
-40 & 38.98 & 0.931 & 38.86 & 0.932 & no \\
-\bottomrule
-\end{tabular}
-\end{table}
 
 \section{Running the Software}\label{app:setup}
 The software requires Python~3.11 or newer; ffmpeg is installed automatically with the Python packages. From the project folder:
