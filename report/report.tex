@@ -61,7 +61,7 @@ steganography, authenticated encryption, AES-GCM, ChaCha20-Poly1305, Argon2id, d
 \section{Introduction}
 %% ===================================================================
 
-Encryption hides \emph{what} a message says, but not \emph{that} a message exists. Anyone watching a channel can see that two parties exchange ciphertext, and in some settings that fact alone draws attention. Steganography addresses the second problem by hiding the message inside an innocent-looking carrier, such as an image, an audio file or a video~\cite{simmons1984,cox2008}. The two techniques complement each other: steganography hides the existence of the message, and encryption protects its content if the hiding is discovered. Kerckhoffs' principle~\cite{kerckhoffs1883} still applies: the method may be public, and the security must rest on the key alone.
+Encryption hides \emph{what} a message says, but not \emph{that} a message exists. Anyone watching a channel can see that two parties exchange ciphertext, and in some settings that fact alone draws attention. Steganography addresses the second problem by hiding the message inside an innocent-looking carrier, such as an image, an audio file or a video~\cite{cox2008}. The two techniques complement each other: steganography hides the existence of the message, and encryption protects its content if the hiding is discovered. Kerckhoffs' principle still applies: the method may be public, and the security must rest on the key alone.
 
 Video is an attractive carrier because it is large and very common, so a hidden message has plenty of room and a video file arouses little suspicion. Video is also hostile to hidden data. Almost every video that is shared is re-encoded with a lossy codec such as H.264~\cite{wiegand2003}, which discards exactly the fine detail that simple hiding methods use. A message hidden in the least significant bits (LSBs) of the pixels does not survive even the mildest re-encoding.
 
@@ -90,16 +90,16 @@ Section~\ref{sec:background} introduces the cryptographic and signal-processing 
 %% ===================================================================
 
 \subsection{Authenticated Encryption}
-A cipher used only for confidentiality, such as AES in CBC mode, does not tell the receiver whether the ciphertext was modified, and a wrong key simply produces garbage. \emph{Authenticated encryption with associated data} (AEAD) solves both problems~\cite{bellare2000}. An AEAD cipher takes a key $K$, a nonce $N$, a plaintext $P$ and optional associated data $A$, and outputs a ciphertext $C$ and an authentication tag $T$. Decryption recomputes the tag and refuses to return any plaintext if it does not match. The associated data is authenticated but not encrypted, which makes it the right place for a header that must stay readable.
+A cipher used only for confidentiality, such as AES in CBC mode, does not tell the receiver whether the ciphertext was modified, and a wrong key simply produces garbage. \emph{Authenticated encryption with associated data} (AEAD) solves both problems. An AEAD cipher takes a key $K$, a nonce $N$, a plaintext $P$ and optional associated data $A$, and outputs a ciphertext $C$ and an authentication tag $T$. Decryption recomputes the tag and refuses to return any plaintext if it does not match. The associated data is authenticated but not encrypted, which makes it the right place for a header that must stay readable.
 
-\textbf{AES-256-GCM} combines the AES block cipher~\cite{fips197} in counter mode with the GHASH polynomial authenticator~\cite{nist80038d}. It uses a 256-bit key, a 96-bit nonce and a 128-bit tag. Modern x86 and ARM processors have dedicated AES instructions (AES-NI)~\cite{gueron2010}, which make it very fast.
+\textbf{AES-256-GCM} combines the AES block cipher in counter mode with the GHASH polynomial authenticator~\cite{nist80038d}. It uses a 256-bit key, a 96-bit nonce and a 128-bit tag. Modern x86 and ARM processors have dedicated AES instructions (AES-NI), which make it very fast.
 
-\textbf{ChaCha20-Poly1305} combines the ChaCha20 stream cipher~\cite{bernstein2008} with the Poly1305 authenticator, standardised in RFC~8439~\cite{rfc8439}. It has the same key, nonce and tag sizes. It uses only additions, rotations and XORs, so it is fast in pure software and runs in constant time without special hardware.
+\textbf{ChaCha20-Poly1305} combines the ChaCha20 stream cipher with the Poly1305 authenticator, standardised in RFC~8439~\cite{rfc8439}. It has the same key, nonce and tag sizes. It uses only additions, rotations and XORs, so it is fast in pure software and runs in constant time without special hardware.
 
 Both ciphers are stream-like, so the ciphertext has exactly the length of the plaintext and no padding is needed. Both fail catastrophically if a nonce is ever reused with the same key, so nonces must be unique.
 
 \subsection{Password-Based Key Derivation}
-A password is not a key: it is short, and attackers can guess it. A key derivation function (KDF) turns the password and a random \emph{salt} into a key, and is deliberately slow so that each guess is expensive. \textbf{Argon2}~\cite{biryukov2016,rfc9106} won the Password Hashing Competition in 2015. It is \emph{memory-hard}: each evaluation fills and reads a large block of memory, which makes massively parallel guessing on GPUs or custom hardware expensive. The \emph{Argon2id} variant combines data-independent and data-dependent memory access, resisting both side-channel and trade-off attacks, and is the variant recommended by RFC~9106. The salt ensures that two users with the same password get different keys and that precomputed tables are useless.
+A password is not a key: it is short, and attackers can guess it. A key derivation function (KDF) turns the password and a random \emph{salt} into a key, and is deliberately slow so that each guess is expensive. \textbf{Argon2}~\cite{rfc9106} won the Password Hashing Competition in 2015. It is \emph{memory-hard}: each evaluation fills and reads a large block of memory, which makes massively parallel guessing on GPUs or custom hardware expensive. The \emph{Argon2id} variant combines data-independent and data-dependent memory access, resisting both side-channel and trade-off attacks, and is the variant recommended by RFC~9106. The salt ensures that two users with the same password get different keys and that precomputed tables are useless.
 
 \subsection{The Discrete Cosine Transform}
 The two-dimensional discrete cosine transform (DCT)~\cite{ahmed1974} expresses an $8\times8$ block of pixels as a weighted sum of 64 cosine patterns, from the flat average (the DC coefficient at position $(0,0)$) to the finest checkerboard at $(7,7)$. For an orthonormal DCT-II, the coefficient at position $(u,v)$ of a block $x$ is
@@ -114,10 +114,10 @@ H.264/AVC~\cite{wiegand2003} is the most widely used video codec. It predicts ea
 Frames come in three types. \emph{I-frames} are coded on their own. \emph{P-frames} and \emph{B-frames} are predicted from other frames, and the encoder spends very few bits on their residuals. A hidden signal that is not part of the scene looks like residual noise, so it is damaged far more in P- and B-frames than in I-frames. Since re-encoders insert I-frames only every few seconds, the P/B behaviour is what matters for a hidden message.
 
 \subsection{Quantization Index Modulation}
-\emph{Quantization index modulation} (QIM)~\cite{chen2001} hides a bit in a real value by quantizing it to one of two interleaved lattices: values for bit~0 sit on even multiples of a step $\Dq$, values for bit~1 on odd multiples. The reader quantizes the received value and reads which lattice is nearest. A value can move by up to $\Dq/2$ before the bit flips, so $\Dq$ sets the trade-off between robustness and visibility. \emph{Dither modulation} shifts the lattices by a pseudo-random offset known to both sides. Chen and Wornell showed that QIM approaches the capacity limits of information embedding, far beyond spread-spectrum methods at the same distortion~\cite{chen2001}. Applied to mid-frequency DCT coefficients, QIM is a classic choice for watermarks that must survive JPEG and video compression~\cite{hartung1998,cox2008}.
+\emph{Quantization index modulation} (QIM)~\cite{chen2001} hides a bit in a real value by quantizing it to one of two interleaved lattices: values for bit~0 sit on even multiples of a step $\Dq$, values for bit~1 on odd multiples. The reader quantizes the received value and reads which lattice is nearest. A value can move by up to $\Dq/2$ before the bit flips, so $\Dq$ sets the trade-off between robustness and visibility. \emph{Dither modulation} shifts the lattices by a pseudo-random offset known to both sides. Chen and Wornell showed that QIM approaches the capacity limits of information embedding, far beyond spread-spectrum methods at the same distortion~\cite{chen2001}. Applied to mid-frequency DCT coefficients, QIM is a classic choice for watermarks that must survive JPEG and video compression~\cite{cox2008}.
 
 \subsection{Reed-Solomon Codes}
-A Reed-Solomon (RS) code~\cite{reed1960,wicker1994} adds $2t$ parity bytes to a block of data bytes and can then correct any $t$ wrong bytes, or up to $2t$ \emph{erasures}: bytes whose position is known to be unreliable. This project uses RS(255,223): 32 parity bytes per 255-byte codeword, correcting 16 errors or 32 erasures. RS codes correct whole bytes, so a burst of bit errors within one byte costs only one symbol.
+A Reed-Solomon (RS) code~\cite{reed1960} adds $2t$ parity bytes to a block of data bytes and can then correct any $t$ wrong bytes, or up to $2t$ \emph{erasures}: bytes whose position is known to be unreliable. This project uses RS(255,223): 32 parity bytes per 255-byte codeword, correcting 16 errors or 32 erasures. RS codes correct whole bytes, so a burst of bit errors within one byte costs only one symbol.
 
 \subsection{Quality and Detectability Metrics}
 The \emph{peak signal-to-noise ratio} measures pixel distortion:
@@ -126,7 +126,7 @@ The \emph{peak signal-to-noise ratio} measures pixel distortion:
 \end{equation}
 Above about \SI{40}{dB}, differences are generally invisible. The \emph{structural similarity index} (SSIM)~\cite{wang2004} compares local luminance, contrast and structure and tracks perceived quality better than PSNR; it equals 1 for identical images. The \emph{bit error rate} (BER) is the fraction of hidden bits read back wrongly.
 
-Simple steganalysis compares histograms. The chi-square attack of Westfeld and Pfitzmann~\cite{westfeld2000} detects LSB embedding from the pairs of values it equalises. This project compares original and stego histograms with the chi-square distance, the Kullback-Leibler (KL) divergence~\cite{kullback1951} and the histogram intersection~\cite{swain1991}.
+Simple steganalysis compares histograms. The chi-square attack of Westfeld and Pfitzmann~\cite{westfeld2000} detects LSB embedding from the pairs of values it equalises. This project compares original and stego histograms with the chi-square distance, the Kullback-Leibler (KL) divergence and the histogram intersection.
 
 %% ===================================================================
 \section{Implementation}\label{sec:impl}
@@ -142,14 +142,14 @@ The system is written in Python~3.11. Table~\ref{tab:libs} lists the libraries i
 Library & Purpose \\
 \midrule
 \texttt{cryptography}~\cite{pyca} & AES-256-GCM, ChaCha20-Poly1305 \\
-\texttt{argon2-cffi}~\cite{argon2cffi} & Argon2id key derivation \\
-\texttt{numpy}, \texttt{opencv}~\cite{bradski2000} & Frames, colour conversion, DCT \\
+\texttt{argon2-cffi} & Argon2id key derivation \\
+\texttt{numpy}, \texttt{opencv} & Frames, colour conversion, DCT \\
 \texttt{imageio-ffmpeg}~\cite{ffmpeg} & Bundled ffmpeg: FFV1, audio, re-encoding \\
-\texttt{reedsolo}~\cite{reedsolo} & Reed-Solomon coding \\
+\texttt{reedsolo} & Reed-Solomon coding \\
 \texttt{scikit-image} & SSIM, sample images \\
 \texttt{psutil}, \texttt{tracemalloc} & CPU time, peak memory \\
 \texttt{pandas}, \texttt{matplotlib} & Result tables and charts \\
-\texttt{streamlit}~\cite{streamlit} & Web user interface \\
+\texttt{streamlit} & Web user interface \\
 \texttt{pytest} & Unit tests \\
 \bottomrule
 \end{tabular}
@@ -392,7 +392,7 @@ The decoder does not need to be told the step size or the level. It proceeds as 
 \end{enumerate}
 
 \subsection{Video Input and Output}\label{sec:videoio}
-Frames are read and written through the ffmpeg binary bundled with \texttt{imageio-ffmpeg}, with frame-rate conversion disabled so that no frames are duplicated or dropped on reading. The stego video is written as an AVI file with the lossless FFV1 codec~\cite{rfc9043} in YUV 4:4:4, limited range, BT.601~\cite{bt601}, and the original audio is muxed back in. As described in Section~\ref{sec:evolution}, an earlier RGB output displayed with a yellowish tint. The BGR-to-YUV conversion rounds pixels by at most 2 levels (0.4 on average), which flips none of the hidden bits.
+Frames are read and written through the ffmpeg binary bundled with \texttt{imageio-ffmpeg}, with frame-rate conversion disabled so that no frames are duplicated or dropped on reading. The stego video is written as an AVI file with the lossless FFV1 codec~\cite{rfc9043} in YUV 4:4:4, limited range, BT.601, and the original audio is muxed back in. As described in Section~\ref{sec:evolution}, an earlier RGB output displayed with a yellowish tint. The BGR-to-YUV conversion rounds pixels by at most 2 levels (0.4 on average), which flips none of the hidden bits.
 
 \subsection{User Interface}
 The user interface is a Streamlit web application with three tabs (Fig.~\ref{fig:ui} in Appendix~\ref{app:ui}). The \emph{Encrypt} tab takes the cipher, the robustness level, the video, the message and the password, shows the maximum message length for the uploaded video, runs the pipeline with a progress bar, reports the encryption time, embedding time, PSNR and number of modified frames, and offers the stego video for download. The \emph{Decrypt} tab takes the stego video (AVI, MP4 or MKV, so that a re-encoded copy also works) and the password, and shows the message or the generic error. The \emph{Tests} tab runs the seven scenarios with editable parameters and shows each result as a verdict, a table and charts, which are also saved as CSV and PNG files.
@@ -676,49 +676,21 @@ The following problems remain unsolved and are recommended as future work:
 \renewcommand{\note}[1]{\par\vspace{1pt}\textit{\footnotesize #1}}
 %% ===================================================================
 
-\bibitem{simmons1984}
-G.~J. Simmons, ``The prisoners' problem and the subliminal channel,'' in \emph{Advances in Cryptology: Proc.\ CRYPTO '83}, New York, NY, USA: Plenum, 1984, pp.~51--67.
-\note{The classic formulation of steganography: two prisoners must communicate under a warden who reads every message.}
-
 \bibitem{cox2008}
 I.~J. Cox, M.~L. Miller, J.~A. Bloom, J. Fridrich, and T. Kalker, \emph{Digital Watermarking and Steganography}, 2nd~ed. Burlington, MA, USA: Morgan Kaufmann, 2008.
 \note{Textbook covering embedding in transform domains, QIM, robustness to compression and steganalysis; the main background source for Section~\ref{sec:background}.}
-
-\bibitem{kerckhoffs1883}
-A. Kerckhoffs, ``La cryptographie militaire,'' \emph{J. des Sciences Militaires}, vol.~9, pp.~5--38, Jan.\ 1883.
-\note{States that a system must stay secure when everything except the key is public.}
 
 \bibitem{wiegand2003}
 T. Wiegand, G.~J. Sullivan, G. Bj{\o}ntegaard, and A. Luthra, ``Overview of the H.264/AVC video coding standard,'' \emph{IEEE Trans. Circuits Syst. Video Technol.}, vol.~13, no.~7, pp.~560--576, Jul.\ 2003.
 \note{Describes the prediction, transform and quantization steps of H.264 that damage hidden data.}
 
-\bibitem{bellare2000}
-M. Bellare and C. Namprempre, ``Authenticated encryption: Relations among notions and analysis of the generic composition paradigm,'' in \emph{Advances in Cryptology: ASIACRYPT 2000}, LNCS vol.~1976. Berlin, Germany: Springer, 2000, pp.~531--545.
-\note{Formal foundation of authenticated encryption; explains why encryption alone does not protect integrity.}
-
-\bibitem{fips197}
-National Institute of Standards and Technology, ``Advanced Encryption Standard (AES),'' FIPS PUB 197, Nov.\ 2001.
-\note{The AES block cipher specification.}
-
 \bibitem{nist80038d}
 M. Dworkin, ``Recommendation for block cipher modes of operation: Galois/Counter Mode (GCM) and GMAC,'' NIST Special Publication 800-38D, Nov.\ 2007.
 \note{The GCM specification, including the 96-bit nonce and the requirement that a nonce never repeats under one key.}
 
-\bibitem{gueron2010}
-S. Gueron, ``Intel advanced encryption standard (AES) new instructions set,'' Intel Corporation, White Paper 323641-001, 2010.
-\note{Describes the AES-NI hardware instructions that explain the AES speed advantage measured in test~d.}
-
-\bibitem{bernstein2008}
-D.~J. Bernstein, ``ChaCha, a variant of Salsa20,'' in \emph{Workshop Record of SASC 2008: The State of the Art of Stream Ciphers}, 2008.
-\note{The original description of the ChaCha stream cipher.}
-
 \bibitem{rfc8439}
 Y. Nir and A. Langley, ``ChaCha20 and Poly1305 for IETF protocols,'' RFC 8439, Internet Engineering Task Force, Jun.\ 2018.
 \note{The ChaCha20-Poly1305 AEAD construction used in this project; it also notes its advantage on processors without AES hardware.}
-
-\bibitem{biryukov2016}
-A. Biryukov, D. Dinu, and D. Khovratovich, ``Argon2: New generation of memory-hard functions for password hashing and other applications,'' in \emph{Proc.\ IEEE Eur.\ Symp.\ Security and Privacy (EuroS\&P)}, Saarbr\"ucken, Germany, 2016, pp.~292--302.
-\note{Design and analysis of Argon2, the winner of the Password Hashing Competition.}
 
 \bibitem{rfc9106}
 A. Biryukov, D. Dinu, D. Khovratovich, and S. Josefsson, ``Argon2 memory-hard function for password hashing and proof-of-work applications,'' RFC 9106, Internet Engineering Task Force, Sep.\ 2021.
@@ -732,17 +704,9 @@ N. Ahmed, T. Natarajan, and K.~R. Rao, ``Discrete cosine transform,'' \emph{IEEE
 B. Chen and G.~W. Wornell, ``Quantization index modulation: A class of provably good methods for digital watermarking and information embedding,'' \emph{IEEE Trans. Inf. Theory}, vol.~47, no.~4, pp.~1423--1443, May 2001.
 \note{Introduces QIM and dither modulation, the embedding method used in this project, and shows their advantage over spread spectrum.}
 
-\bibitem{hartung1998}
-F. Hartung and B. Girod, ``Watermarking of uncompressed and compressed video,'' \emph{Signal Process.}, vol.~66, no.~3, pp.~283--301, May 1998.
-\note{Early work on hiding data in video so that it survives compression; motivates transform-domain embedding.}
-
 \bibitem{reed1960}
 I.~S. Reed and G. Solomon, ``Polynomial codes over certain finite fields,'' \emph{J. Soc. Ind. Appl. Math.}, vol.~8, no.~2, pp.~300--304, Jun.\ 1960.
 \note{The original Reed-Solomon paper.}
-
-\bibitem{wicker1994}
-S.~B. Wicker and V.~K. Bhargava, Eds., \emph{Reed-Solomon Codes and Their Applications}. New York, NY, USA: IEEE Press, 1994.
-\note{Practical treatment of Reed-Solomon codes, including erasure decoding as used by the decoder here.}
 
 \bibitem{wang2004}
 Z. Wang, A.~C. Bovik, H.~R. Sheikh, and E.~P. Simoncelli, ``Image quality assessment: From error visibility to structural similarity,'' \emph{IEEE Trans. Image Process.}, vol.~13, no.~4, pp.~600--612, Apr.\ 2004.
@@ -752,45 +716,17 @@ Z. Wang, A.~C. Bovik, H.~R. Sheikh, and E.~P. Simoncelli, ``Image quality assess
 A. Westfeld and A. Pfitzmann, ``Attacks on steganographic systems,'' in \emph{Information Hiding: 3rd Int.\ Workshop}, LNCS vol.~1768. Berlin, Germany: Springer, 2000, pp.~61--76.
 \note{The chi-square attack on LSB embedding; the basis of histogram-based steganalysis (test~g).}
 
-\bibitem{kullback1951}
-S. Kullback and R.~A. Leibler, ``On information and sufficiency,'' \emph{Ann. Math. Statist.}, vol.~22, no.~1, pp.~79--86, Mar.\ 1951.
-\note{Defines the KL divergence used in test~g.}
-
-\bibitem{swain1991}
-M.~J. Swain and D.~H. Ballard, ``Color indexing,'' \emph{Int.\ J. Comput.\ Vis.}, vol.~7, no.~1, pp.~11--32, Nov.\ 1991.
-\note{Introduces histogram intersection, used in test~g.}
-
 \bibitem{rfc9043}
 M. Niedermayer, D. Rice, and J. Martinez, ``FFV1 video coding format versions 0, 1, and 3,'' RFC 9043, Internet Engineering Task Force, Aug.\ 2021.
 \note{The lossless video codec used for the stego output.}
-
-\bibitem{bt601}
-International Telecommunication Union, ``Studio encoding parameters of digital television for standard 4:3 and wide screen 16:9 aspect ratios,'' ITU-R Recommendation BT.601-7, Mar.\ 2011.
-\note{Defines the YUV colour conversion and the limited 16--235 luma range used for the output (and responsible for the histogram comb in test~g).}
-
-\bibitem{bradski2000}
-G. Bradski, ``The OpenCV library,'' \emph{Dr.\ Dobb's J. Softw.\ Tools}, vol.~25, no.~11, pp.~120--125, 2000.
-\note{The computer-vision library used for colour conversion.}
 
 \bibitem{pyca}
 Python Cryptographic Authority, ``cryptography,'' 2024. [Online]. Available: \url{https://cryptography.io}
 \note{The library providing both AEAD ciphers.}
 
-\bibitem{argon2cffi}
-H. Schlawack, ``argon2-cffi: Argon2 for Python,'' 2024. [Online]. Available: \url{https://argon2-cffi.readthedocs.io}
-\note{Python bindings to the reference Argon2 implementation.}
-
-\bibitem{reedsolo}
-T. Filiba and S. Larroque, ``reedsolo: Universal errors-and-erasures Reed-Solomon codec,'' 2024. [Online]. Available: \url{https://github.com/tomerfiliba-org/reedsolomon}
-\note{The Reed-Solomon implementation used in the error-correction layer.}
-
 \bibitem{ffmpeg}
 FFmpeg Developers, ``FFmpeg,'' 2024. [Online]. Available: \url{https://ffmpeg.org}
 \note{Used for reading and writing video, muxing audio and re-encoding in the tests.}
-
-\bibitem{streamlit}
-Streamlit Inc., ``Streamlit,'' 2025. [Online]. Available: \url{https://streamlit.io}
-\note{The framework used for the web user interface.}
 
 \end{thebibliography}
 
