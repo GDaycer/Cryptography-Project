@@ -10,12 +10,26 @@
 \usepackage{array}
 \usepackage{xcolor}
 \usepackage{listings}
+\usepackage{dblfloatfix}
+\usepackage{float}
 \usepackage{siunitx}
 \usepackage{tikz}
 \usetikzlibrary{positioning,arrows.meta,calc,fit,backgrounds,decorations.pathreplacing}
 \usepackage[hidelinks]{hyperref}
 
 \graphicspath{{figures/}}
+
+% Let floats fill more of a page, so figures stay next to their text
+% instead of collecting on pages of their own.
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.6}
+\renewcommand{\textfraction}{0.12}
+\renewcommand{\floatpagefraction}{0.8}
+\renewcommand{\dbltopfraction}{0.85}
+\renewcommand{\dblfloatpagefraction}{0.8}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
 
 \lstset{basicstyle=\ttfamily\scriptsize, columns=fullflexible, keepspaces=true,
         frame=single, framerule=0.3pt, breaklines=true, xleftmargin=2pt, xrightmargin=2pt}
@@ -120,7 +134,7 @@ Simple steganalysis compares histograms. The chi-square attack of Westfeld and P
 
 The system is written in Python~3.11. Table~\ref{tab:libs} lists the libraries it uses. All logic lives in importable modules; the Streamlit user interface only calls them, and the unit tests and test scenarios call exactly the same code.
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering
 \caption{Libraries Used}\label{tab:libs}
 \begin{tabular}{@{}ll@{}}
@@ -144,7 +158,7 @@ Library & Purpose \\
 \subsection{Architecture}
 Fig.~\ref{fig:arch} shows the module structure. The \texttt{core/pipeline.py} module provides the two entry points, \texttt{encode(video, text, password, algorithm)} and \texttt{decode(video, password)}. The \texttt{crypto} package derives keys, encrypts and builds the container; the \texttt{stego} package performs the DCT-QIM embedding, the error correction and the video input/output. The \texttt{scenarios} package implements the seven tests, and \texttt{metrics} computes PSNR, SSIM, BER, histogram distances and performance figures.
 
-\begin{figure}[t]
+\begin{figure}[!t]
 \centering
 \begin{tikzpicture}[
   box/.style={draw, rounded corners=2pt, align=center, font=\scriptsize, minimum height=6mm, inner sep=2pt},
@@ -168,7 +182,7 @@ Fig.~\ref{fig:arch} shows the module structure. The \texttt{core/pipeline.py} mo
 
 Fig.~\ref{fig:flow} shows the data flow. On encryption, the text is compressed, encrypted and wrapped in a container; the container is protected with Reed-Solomon parity, split into chunks and embedded into the luma channel of the first frames of the video, which is then written losslessly together with the original audio. Decryption reverses each step.
 
-\begin{figure}[t]
+\begin{figure}[!t]
 \centering
 \begin{tikzpicture}[
   st/.style={draw, rounded corners=2pt, align=center, font=\scriptsize, minimum width=2.15cm, minimum height=6.5mm, inner sep=1.5pt},
@@ -204,7 +218,7 @@ AES-256-GCM and ChaCha20-Poly1305 are taken from the \texttt{cryptography} libra
 \subsubsection{Container format}
 Fig.~\ref{fig:container} shows the byte layout of the container, the exact bytes that are hidden in the video. The 38-byte header holds a magic value (\texttt{SVS\textbackslash0}), a version number, the algorithm identifier, the salt, the nonce and the ciphertext length, as big-endian integers. The header is passed to the cipher as associated data, so changing any header byte, such as the algorithm identifier or the salt, makes decryption fail. Because the algorithm identifier is stored, the receiver does not need to choose the cipher. The text is compressed with zlib before encryption, which increases the effective capacity for ordinary text. The fixed overhead is 54~bytes: 38 for the header and 16 for the tag. Appendix~\ref{app:container} shows a real container as a hexadecimal printout.
 
-\begin{figure}[t]
+\begin{figure}[!t]
 \centering
 \begin{tikzpicture}[
   f/.style={draw, minimum height=7mm, align=center, font=\scriptsize, inner sep=1pt},
@@ -239,7 +253,7 @@ The first DCT experiments placed the bits in high-frequency coefficients, becaus
 \subsubsection{More repetition}
 The first robust configuration stored 32 copies of each bit (8 per frame $\times$ 4 frames). It recovered the message at CRF~18 and 23 on the photographic test clips, but failed every time at CRF~23 on a synthetic noise-texture clip, where about a third of the raw bits were wrong. The repetition was increased to 64 copies (8 per frame $\times$ 8 frames), which recovered every clip at CRF~18 and 23 and lowered the worst-case Reed-Solomon load at CRF~23 from 5.75 to 0.25 corrected bytes per codeword (Table~\ref{tab:repeat}). The price is half of the Robust capacity.
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering
 \caption{Effect of Increasing the Repetition (5 Clips $\times$ 3 Payloads, $640\times480$)}\label{tab:repeat}
 \begin{tabular}{@{}lcccc@{}}
@@ -277,7 +291,7 @@ A mid-frequency coefficient is a compromise: low frequencies are visible, while 
 
 Table~\ref{tab:delta} shows the trade-off for $\Dq$. The QIM error in the coefficient is roughly uniform in $[-\Dq,\Dq]$, so the pixel mean squared error is about $\Dq^2/192$ and the PSNR follows directly from $\Dq$. SSIM, not PSNR, is the binding target. $\Dq = 26$ is the largest step that keeps the mean SSIM at about 0.95, and it needs roughly four times fewer copies per bit at CRF~23 than $\Dq = 16$. It is therefore the default; the user can choose any integer from 4 to 64.
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering
 \caption{Step Size Trade-Off (Coefficient (3,3), Prototype Study, Raw BER in P/B Frames)}\label{tab:delta}
 \begin{tabular}{@{}rccccc@{}}
@@ -308,7 +322,7 @@ which is $+1$ on the bit-0 lattice, $-1$ on the bit-1 lattice and near 0 halfway
 
 Raw error rates of 10--35\,\% after re-encoding, combined with an AEAD cipher that rejects even one wrong bit, require a layered design. Fig.~\ref{fig:layout} summarises it.
 
-\begin{figure}[t]
+\begin{figure}[!t]
 \centering
 \begin{tikzpicture}[
   b/.style={draw, minimum height=5mm, font=\scriptsize, align=center, inner sep=1pt},
@@ -349,7 +363,7 @@ At the Robust level, every chunk bit is stored 8 times inside a frame and every 
 \subsubsection{Robustness levels}
 Table~\ref{tab:levels} compares the two levels. At $640\times480$, the Robust layout reserves $24 \times 40 = 960$ blocks for frame headers; the remaining 3,840 blocks hold 8 copies of a 480-bit (60-byte) chunk, of which 50 bytes are stream data. Each chunk occupies 8 frames, so a frame contributes $50/8 = 6.25$ stream bytes, or about 5.4 payload bytes after Reed-Solomon parity. A 10-second clip at 25 frames per second therefore holds about 1.3~KB at the Robust level and about 125~KB at the Standard level. Only the frames the payload needs are modified; the rest of the video is copied unchanged.
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering
 \caption{Robustness Levels at $640\times480$}\label{tab:levels}
 \begin{tabular}{@{}lcc@{}}
@@ -399,7 +413,7 @@ All results in Section~\ref{sec:results} come from one run of every scenario wit
 
 This section presents the seven test scenarios. Each scenario is a module in the \texttt{scenarios} package; it runs through the same \texttt{encode} and \texttt{decode} functions as the user interface and saves its table as CSV and its charts as PNG. The charts in this section are the exported PNG files. Table~\ref{tab:summary} gives an overview.
 
-\begin{table*}[t]
+\begin{table*}[!t]
 \centering
 \caption{Summary of the Seven Test Scenarios (Default Parameters, Built-in Samples)}\label{tab:summary}
 \begin{tabular}{@{}llp{11.2cm}@{}}
@@ -422,9 +436,9 @@ g. Histogram & informational & Histogram intersection 0.87--0.96 per channel; th
 
 \emph{Result.} All 24 combinations passed (Fig.~\ref{fig:a}). The maximum payload was 125,602 bytes of random text, which modified 208 of the 250 frames. Small messages modified a single frame. Encoding took 1.7--4.5~s and decoding 2.6--4.7~s per combination. The input container format makes no difference, because the frames are decoded to raw pixels before embedding, and the cipher makes no difference, because both produce ciphertext of the same length.
 
-\begin{figure}[t]
+\begin{figure}[!t]
 \centering
-\includegraphics[width=\columnwidth]{test_a_accuracy_pass_fail_matrix.png}
+\includegraphics[width=\columnwidth]{fig_a_matrix.png}
 \caption{Test a: pass/fail matrix for four payload sizes (columns) and three input formats $\times$ two ciphers (rows). Every cell passed.}
 \label{fig:a}
 \end{figure}
@@ -432,7 +446,7 @@ g. Histogram & informational & Histogram intersection 0.87--0.96 per channel; th
 \subsection{Test b: Degradation}
 \emph{Method.} A 300-byte message was hidden at the Robust level. The stego video was then damaged in thirteen ways: re-encoding with H.264 at CRF 18, 23, 28 and 35 and with MJPEG (quality~5); dropping 1, 5, 10 and 20\,\% of the frames at random; and flipping 10, 100 and 1,000 random bits in the file (one bit per chosen byte, outside the file header). For each condition, the test measured the raw BER of every block before error correction, the BER of the chunk bits after all copies were combined (but before Reed-Solomon), and whether the text was recovered.
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering
 \caption{Test b: Degradation Results (Robust Level, 300-Byte Message)}\label{tab:b}
 \begin{tabular}{@{}lcccc@{}}
@@ -456,7 +470,7 @@ Flip 1,000 bytes & 0.440 & 0.023 & 12 & \textbf{no} \\
 \end{tabular}
 \end{table}
 
-\begin{figure*}[t]
+\begin{figure*}[!t]
 \centering
 \includegraphics[width=0.85\textwidth]{test_b_degradation_ber.png}
 \caption{Test b: bit error rate before error correction (blue) and after combining all copies (orange) for each degradation. A tick marks conditions where the text was recovered. ``n/a'' at CRF 35 means no frame could be assigned, so there was nothing to combine.}
@@ -472,7 +486,7 @@ Frame loss is harmless up to 20\,\%, because each chunk is stored in 8 frames an
 
 \emph{Result.} All six failure cases produced exactly ``Wrong password or corrupted data.'' and no output (Table~\ref{tab:c}). The near-miss password failed just like a completely wrong one: Argon2id maps passwords that differ in one character to unrelated keys. The flipped nonce bit failed although the nonce itself is not encrypted, because the header is authenticated as associated data. The response times of the password and tampering cases lie between 2.8 and 4.2~s (Fig.~\ref{fig:c}), within a factor of 1.47, because every case runs the same extraction and the same Argon2id derivation before the tag check fails. The video without a message answers faster (1.1~s), because there are no valid frame headers and therefore nothing to combine. It is reported but excluded from the timing criterion: since the embedding layout is not keyed, anyone with the software can find out whether a video carries a message anyway.
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering
 \caption{Test c: Incorrect Key and Tampering (3 Runs Each)}\label{tab:c}
 \begin{tabular}{@{}lcc@{}}
@@ -490,10 +504,10 @@ No hidden message & generic error & $1.06 \pm 0.02$ \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[t]
+\begin{figure}[!t]
 \centering
-\includegraphics[width=\columnwidth]{test_c_incorrect_key_response_time.png}
-\caption{Test c: response time per case (mean $\pm$ standard deviation over three runs). The control case is green.}
+\includegraphics[width=\columnwidth]{fig_c_response_time.png}
+\caption{Test c: response time per case (mean $\pm$ standard deviation over three runs). The control case with the correct password is green.}
 \label{fig:c}
 \end{figure}
 
@@ -504,7 +518,7 @@ No hidden message & generic error & $1.06 \pm 0.02$ \\
 
 Argon2id takes 110~ms of wall-clock time and 207~ms of CPU time per message (Argon2id uses four parallel lanes, so several CPU cores work at once). This is deliberate: it is what makes password guessing expensive. Even so, both ciphers are negligible in the complete system: encrypting a 1~KB message takes 3~$\mu$s, while embedding it takes seconds (test~e).
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering
 \caption{Test d: Encryption Time and Throughput (Mean of 5 Runs)}\label{tab:d}
 \begin{tabular}{@{}lcccc@{}}
@@ -523,12 +537,12 @@ Payload & ms & MB/s & ms & MB/s \\
 \end{tabular}
 \end{table}
 
-\begin{figure*}[t]
+\begin{figure}[!t]
 \centering
-\includegraphics[width=0.8\textwidth]{test_d_performance_throughput.png}
-\caption{Test d: encryption and decryption throughput of the two ciphers against payload size. The curves start together at 1~KB and separate as the payload grows.}
+\includegraphics[width=\columnwidth]{fig_d_throughput.png}
+\caption{Test d: throughput of the two ciphers against payload size (solid: encryption, dashed: decryption). The curves start together at 1~KB and separate as the payload grows.}
 \label{fig:d}
-\end{figure*}
+\end{figure}
 
 \subsection{Test e: Visual Quality}
 \emph{Method.} A 500-byte message was hidden at the Robust level with the default $\Dq = 26$. Every modified frame was compared with the corresponding original frame by PSNR and SSIM, and the hidden bits were read back from the saved stego file to measure the extraction BER. The encryption time (Argon2id and AEAD) and the embedding time (error correction, DCT-QIM and video input/output) were measured separately.
@@ -539,19 +553,19 @@ Fig.~\ref{fig:example} shows what the change looks like. The original and stego 
 
 The time split confirms why the two are measured separately: encryption took 0.12~s, almost all of it Argon2id, while embedding took 14.2~s (Fig.~\ref{fig:etime} in Appendix~\ref{app:extra}). The test's embedding time includes per-frame quality measurements; a normal encryption in the user interface embeds the same clip in about 3~s (Fig.~\ref{fig:ui}).
 
-\begin{figure*}[t]
+\begin{figure}[!t]
 \centering
-\includegraphics[width=0.8\textwidth]{test_e_visual_quality_per_frame.png}
+\includegraphics[width=\columnwidth]{fig_e_per_frame.png}
 \caption{Test e: PSNR and SSIM of each of the 96 modified frames, with the targets as dashed lines.}
 \label{fig:e}
-\end{figure*}
+\end{figure}
 
-\begin{figure*}[t]
+\begin{figure}[!t]
 \centering
-\includegraphics[width=\textwidth]{example_frame.png}
+\includegraphics[width=\columnwidth]{example_frame_grid.png}
 \caption{Example: (a) a frame of the sample clip, (b) the same frame carrying hidden data (Robust level, $\Dq=26$; PSNR 42.3~dB, SSIM 0.970), (c) the absolute difference amplified 20 times, (d) a 4$\times$ enlargement of the stego frame, where a faint texture appears in the flat dark area.}
 \label{fig:example}
-\end{figure*}
+\end{figure}
 
 \subsection{Test f: Capacity}
 \emph{Method.} The test filled 10, 25, 50, 75 and 100\,\% of the Robust capacity of the clip with $\Dq$ = 16, 26, 32 and 40, and measured PSNR and SSIM in two ways: over the modified frames only, and over the whole video, where the unmodified frames count as perfect. It reports the largest payload that still meets both targets on every modified frame.
@@ -563,7 +577,7 @@ The time split confirms why the two are measured separately: encryption took 0.1
 \end{itemize}
 So, as the payload increases, PSNR and SSIM decrease, but they decrease towards the per-frame value set by $\Dq$, never below it. $\Dq$ = 16, 26 and 32 meet both targets at every fill level, $\Dq = 32$ with only a small margin (SSIM 0.953). $\Dq = 40$ fails the SSIM target on every modified frame (0.93--0.94) and the PSNR target (39.0~dB) as well. The capacity is therefore limited by the length of the video and the robustness level, not by quality, as long as $\Dq \le 32$.
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering
 \caption{Test f: Quality vs.\ Payload ($\Dq = 26$, Robust Level)}\label{tab:f}
 \begin{tabular}{@{}rrrcccc@{}}
@@ -580,19 +594,19 @@ Fill & Bytes & Frames & PSNR & SSIM & PSNR & SSIM \\
 \end{tabular}
 \end{table}
 
-\begin{figure*}[t]
+\begin{figure}[!t]
 \centering
-\includegraphics[width=0.8\textwidth]{test_f_capacity_quality_vs_payload.png}
+\includegraphics[width=\columnwidth]{fig_f_capacity.png}
 \caption{Test f: whole-video PSNR and SSIM against the hidden payload for four step sizes. Quality falls as the payload modifies more frames; the dashed lines are the per-frame targets.}
 \label{fig:f}
-\end{figure*}
+\end{figure}
 
 \subsection{Test g: Histogram Analysis}
 \emph{Method.} A message filling the Robust capacity was hidden, and the histograms of the Y channel and of the B, G and R channels of the 216 modified frames were compared with those of the original frames using the chi-square distance, the KL divergence and the histogram intersection (1 means identical). As a yardstick for ``statistically suspicious'', the same distances were computed between the original and a mild H.264 re-encode of it at CRF~18, a change nobody would consider suspicious. The test also measured the \emph{roughness} of each histogram, the mean absolute difference between each bin and the average of its two neighbours, divided by the mean bin height. A smooth histogram has a low roughness; a regular pattern of spikes and dips gives a high one.
 
 \emph{Result.} The overlay plots in Fig.~\ref{fig:g} show that the overall shape of every histogram is preserved: the intersection is 0.94--0.96 for the colour channels and 0.87 for Y (Table~\ref{tab:g}). The distances are, however, larger than those of the re-encoding baseline, and the Y histogram shows why. The sample clip was decoded from H.264, which stores luma in the range 16--235 and stretches it to 0--255 on decoding. This leaves a regular \emph{comb} of empty and overfull bins in the original Y histogram (roughness 0.25). Embedding adds small, varied changes to every block and fills in the comb (roughness 0.12). The histograms look alike, but a histogram-based steganalysis tool could notice the missing comb. The test therefore reports its numbers without a pass/fail verdict. If the stego video is itself re-encoded to H.264, the comb returns.
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering
 \caption{Test g: Histogram Distances, Original vs.\ Stego (Baseline: Original vs.\ H.264 CRF 18)}\label{tab:g}
 \begin{tabular}{@{}lccccc@{}}
@@ -608,12 +622,12 @@ R & 0.0041 & 0.0119 & 0.957 & 0.994 & 0.086\,/\,0.094 \\
 \end{tabular}
 \end{table}
 
-\begin{figure*}[t]
+\begin{figure}[!t]
 \centering
-\includegraphics[width=\textwidth]{test_g_histogram_overlay.png}
+\includegraphics[width=\columnwidth]{fig_g_histograms.png}
 \caption{Test g: histograms of the original (grey) and stego (blue) frames. The comb in the original Y histogram comes from the H.264 source; embedding smooths it.}
 \label{fig:g}
-\end{figure*}
+\end{figure}
 
 %% ===================================================================
 \section{Discussion}\label{sec:discussion}
@@ -782,22 +796,23 @@ Streamlit Inc., ``Streamlit,'' 2025. [Online]. Available: \url{https://streamlit
 
 %% ===================================================================
 \appendices
+\raggedbottom
 %% ===================================================================
 
 \section{User Interface}\label{app:ui}
 Fig.~\ref{fig:ui} shows the Encrypt tab after a message was hidden in the sample clip, and Fig.~\ref{fig:uidec} the Decrypt tab with the correct and a wrong password. The capacity notice under the video tells the user how much text fits before they type it. After encryption, the tab reports the time spent on encryption and on embedding separately, the PSNR of the modified frames and how many frames were changed.
 
-\begin{figure}[t]
+\begin{figure}[H]
 \centering
-\includegraphics[width=0.92\columnwidth]{ui_encrypt.png}
+\includegraphics[width=0.78\columnwidth]{ui_encrypt.png}
 \caption{Encrypt tab: cipher and robustness level, the uploaded video with its capacity, the message and password, and the result summary with the download button.}
 \label{fig:ui}
 \end{figure}
 
-\begin{figure}[t]
+\begin{figure}[H]
 \centering
-\includegraphics[width=0.92\columnwidth]{ui_decrypt.png}\\[4pt]
-\includegraphics[width=0.92\columnwidth]{ui_decrypt_wrong.png}
+\includegraphics[width=0.85\columnwidth]{ui_decrypt.png}\\[4pt]
+\includegraphics[width=0.85\columnwidth]{ui_decrypt_wrong.png}
 \caption{Decrypt tab. Top: the correct password recovers the message. Bottom: a wrong password gives only the generic error.}
 \label{fig:uidec}
 \end{figure}
@@ -828,10 +843,11 @@ $ pytest -q
 
 Table~\ref{tab:unittests} lists the test files and what they check.
 
-\begin{table}[t]
+\begin{table}[H]
 \centering
 \caption{Unit Test Files}\label{tab:unittests}
-\begin{tabular}{@{}lp{4.7cm}@{}}
+\footnotesize
+\begin{tabular}{@{}lp{5.0cm}@{}}
 \toprule
 File & What it checks \\
 \midrule
@@ -842,7 +858,8 @@ File & What it checks \\
 \texttt{test\_ecc} & clipping errors, CRF 23-level noise, dropped and reordered frames, lost chunks \\
 \texttt{test\_video\_io} & FFV1 YUV 4:4:4 output, audio kept, bits survive the file \\
 \texttt{test\_pipeline} & encode/decode, generic errors, similar failure times, custom $\Dq$, H.264 CRF 23 \\
-\texttt{test\_quality}, \texttt{test\_metrics} & PSNR, SSIM, BER, histogram distances, timing \\
+\texttt{test\_quality} & PSNR, SSIM, BER \\
+\texttt{test\_metrics} & histogram distances, timing \\
 \texttt{test\_scenarios} & all seven scenarios on short clips \\
 \texttt{test\_app} & the three tabs render and ask for missing input \\
 \texttt{test\_skeleton} & modules import, ffmpeg is available \\
@@ -853,14 +870,14 @@ File & What it checks \\
 \section{Additional Results}\label{app:extra}
 Fig.~\ref{fig:etime} shows the time split from test~e. Table~\ref{tab:capfull} lists the full capacity sweep of test~f for all four step sizes at 100\,\% fill.
 
-\begin{figure}[t]
+\begin{figure}[H]
 \centering
-\includegraphics[width=\columnwidth]{test_e_visual_quality_timing.png}
+\includegraphics[width=\columnwidth]{fig_e_timing.png}
 \caption{Test e: time spent on encryption (Argon2id and AEAD) compared with embedding (error correction, DCT-QIM and video input/output, including per-frame quality measurements).}
 \label{fig:etime}
 \end{figure}
 
-\begin{table}[t]
+\begin{table}[H]
 \centering
 \caption{Test f: Quality at Full Capacity (1,338 Bytes, 248 Modified Frames)}\label{tab:capfull}
 \begin{tabular}{@{}rccccc@{}}
@@ -878,6 +895,8 @@ $\Dq$ & PSNR & SSIM & PSNR & SSIM & targets \\
 
 \section{Running the Software}\label{app:setup}
 The software requires Python~3.11 or newer; ffmpeg is installed automatically with the Python packages. From the project folder:
+
+\smallskip\noindent\begin{minipage}{\columnwidth}
 \begin{lstlisting}
 python -m venv .venv
 .venv\Scripts\activate          (Windows)
@@ -885,6 +904,7 @@ source .venv/bin/activate       (macOS, Linux)
 pip install -r requirements.txt
 streamlit run app.py
 \end{lstlisting}
+\end{minipage}
 The application then opens in the web browser. The test scenarios save their CSV tables and PNG charts in the \texttt{results} folder.
 
 \end{document}
