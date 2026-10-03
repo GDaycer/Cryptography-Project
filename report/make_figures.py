@@ -2,7 +2,8 @@
 
 The Tests tab exports charts sized for the screen. A two-column IEEE page
 needs narrower charts with readable 7-8 pt text, so this script redraws
-tests d, e, f and g from the exported CSV files in the same colours.
+tests a, c, d, e, f and g from the exported CSV files in the same colours,
+plus an example of an original and a stego frame.
 
 Usage: python report/make_figures.py [results_dir]  (default: results)
 """
@@ -192,6 +193,41 @@ def histograms() -> None:
     save(fig, "fig_g_histograms.png")
 
 
+def example() -> None:
+    """Original vs stego frame (a message hidden at the Robust level) and a zoomed crop of the stego frame."""
+    import tempfile
+
+    import cv2
+
+    from core import pipeline
+    from scenarios import samples
+    from stego import video_io
+
+    video = samples.ensure()["MP4"]
+    with tempfile.TemporaryDirectory() as tmp:
+        res = pipeline.encode(video, "Meet me at the library at 5 pm.", "correct horse", output=Path(tmp) / "s.avi")
+        stego = next(video_io.read_frames(res.output))
+    orig = next(video_io.read_frames(video))
+    from metrics.quality import psnr, ssim
+
+    diff = abs(orig.astype(int) - stego.astype(int)).max(axis=2)
+    print(f"example frame: PSNR {psnr(orig, stego):.1f} dB, SSIM {ssim(orig, stego):.3f}, "
+          f"max change {diff.max()}, mean change {diff.mean():.1f}")  # fmt: skip
+    rgb = lambda f: cv2.cvtColor(f, cv2.COLOR_BGR2RGB)  # noqa: E731
+    fig = plt.figure(figsize=(COL, 3.0))
+    grid = fig.add_gridspec(2, 4, height_ratios=[1, 1.05])
+    panels = [(fig.add_subplot(grid[0, :2]), rgb(orig), "(a) original frame"),
+              (fig.add_subplot(grid[0, 2:]), rgb(stego), "(b) stego frame"),
+              (fig.add_subplot(grid[1, 1:3]), rgb(stego[200:280, 260:380]), "(c) stego frame, 4× zoom")]  # fmt: skip
+    for ax, img, text in panels:
+        ax.imshow(img, interpolation="nearest")
+        ax.set_title(text, loc="left", color=INK)
+        ax.axis("off")
+    fig.tight_layout(pad=0.2, h_pad=0.6, w_pad=0.4)
+    fig.savefig(OUT / "fig_example_frame.png", dpi=300, facecolor="white")
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     results = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("results")
     accuracy(results)
@@ -201,3 +237,4 @@ if __name__ == "__main__":
     timing(results)
     capacity(results)
     histograms()
+    example()

@@ -549,7 +549,7 @@ Payload & ms & MB/s & ms & MB/s \\
 
 \emph{Result.} The message modified 96 of the 250 frames. The mean PSNR was 42.7~dB (minimum 42.5~dB) and the mean SSIM 0.972 (minimum 0.971), both above the targets on every single frame (Fig.~\ref{fig:e}). The PSNR agrees with the theoretical value of 42.7~dB from the $\Dq^2/192$ error model. The quality is almost constant across frames, because every block of a modified frame carries a bit, so the distortion depends only on $\Dq$, not on the content. The extraction BER from the saved FFV1 file was exactly 0, which confirms that the YUV 4:4:4 output does not damage the hidden bits.
 
-Fig.~\ref{fig:example} shows what the change looks like. The original and stego frames cannot be told apart at normal size. The amplified difference image shows the hidden signal as fine noise spread evenly over the frame; the largest pixel change in this frame is 7 levels and the mean is 1.8. At 4$\times$ zoom, a faint checkerboard texture, the $(3,3)$ basis pattern, is visible in flat dark areas; textured areas hide it.
+Fig.~\ref{fig:example} shows what the change looks like. The original and stego frames cannot be told apart at normal size. The largest pixel change in this frame is 7 brightness levels out of 255, and the average change is 1.8 levels. At 4$\times$ zoom, a faint checkerboard texture, the $(3,3)$ basis pattern, is visible in flat dark areas; textured areas hide it.
 
 The time split confirms why the two are measured separately: encryption took 0.12~s, almost all of it Argon2id, while embedding took 14.2~s (Fig.~\ref{fig:etime} in Appendix~\ref{app:extra}). The test's embedding time includes per-frame quality measurements; a normal encryption in the user interface embeds the same clip in about 3~s (Fig.~\ref{fig:ui}).
 
@@ -562,8 +562,8 @@ The time split confirms why the two are measured separately: encryption took 0.1
 
 \begin{figure}[!t]
 \centering
-\includegraphics[width=\columnwidth]{example_frame_grid.png}
-\caption{Example: (a) a frame of the sample clip, (b) the same frame carrying hidden data (Robust level, $\Dq=26$; PSNR 42.3~dB, SSIM 0.970), (c) the absolute difference amplified 20 times, (d) a 4$\times$ enlargement of the stego frame, where a faint texture appears in the flat dark area.}
+\includegraphics[width=\columnwidth]{fig_example_frame.png}
+\caption{Example: (a) a frame of the sample clip, (b) the same frame carrying hidden data (Robust level, $\Dq=26$; PSNR 42.3~dB, SSIM 0.971), (c) a 4$\times$ enlargement of the stego frame, where a faint texture appears in the flat dark area.}
 \label{fig:example}
 \end{figure}
 
