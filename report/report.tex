@@ -216,7 +216,7 @@ A 32-byte key is derived from the UTF-8 password and a 16-byte salt with Argon2i
 AES-256-GCM and ChaCha20-Poly1305 are taken from the \texttt{cryptography} library and placed behind one interface, \texttt{encrypt(key, nonce, plaintext, aad)} and \texttt{decrypt(key, nonce, ciphertext, aad)}. The pair was chosen because both are AEAD ciphers without padding, both use the same key and nonce sizes and therefore the same container layout, and they differ in where their speed comes from (hardware versus software), which gives the performance test a meaningful comparison. ECB, CBC and RSA were rejected: ECB leaks patterns, CBC needs padding and separate authentication, and RSA cannot encrypt long text directly.
 
 \subsubsection{Container format}
-Fig.~\ref{fig:container} shows the byte layout of the container, the exact bytes that are hidden in the video. The 38-byte header holds a magic value (\texttt{SVS\textbackslash0}), a version number, the algorithm identifier, the salt, the nonce and the ciphertext length, as big-endian integers. The header is passed to the cipher as associated data, so changing any header byte, such as the algorithm identifier or the salt, makes decryption fail. Because the algorithm identifier is stored, the receiver does not need to choose the cipher. The text is compressed with zlib before encryption, which increases the effective capacity for ordinary text. The fixed overhead is 54~bytes: 38 for the header and 16 for the tag. Appendix~\ref{app:container} shows a real container as a hexadecimal printout.
+Fig.~\ref{fig:container} shows the byte layout of the container, the exact bytes that are hidden in the video. The 38-byte header holds a magic value (\texttt{SVS\textbackslash0}), a version number, the algorithm identifier, the salt, the nonce and the ciphertext length, as big-endian integers. The header is passed to the cipher as associated data, so changing any header byte, such as the algorithm identifier or the salt, makes decryption fail. Because the algorithm identifier is stored, the receiver does not need to choose the cipher. The text is compressed with zlib before encryption, which increases the effective capacity for ordinary text. The fixed overhead is 54~bytes: 38 for the header and 16 for the tag.
 
 \begin{figure}[!t]
 \centering
@@ -521,20 +521,22 @@ Argon2id takes 110~ms of wall-clock time and 207~ms of CPU time per message (Arg
 \begin{table}[!t]
 \centering
 \caption{Test d: Encryption Time and Throughput (Mean of 5 Runs)}\label{tab:d}
-\begin{tabular}{@{}lcccc@{}}
+\begin{tabular}{@{}l*{4}{>{\raggedleft\arraybackslash}p{1.25cm}}@{}}
 \toprule
  & \multicolumn{2}{c}{AES-256-GCM} & \multicolumn{2}{c}{ChaCha20-Poly1305} \\
-Payload & ms & MB/s & ms & MB/s \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Payload & Time (ms) & MB/s & Time (ms) & MB/s \\
 \midrule
-1 KB & 0.003 & 301 & 0.003 & 293 \\
-10 KB & 0.006 & 1,795 & 0.008 & 1,236 \\
+1 KB   & 0.003 & 301   & 0.003 & 293   \\
+10 KB  & 0.006 & 1,795 & 0.008 & 1,236 \\
 100 KB & 0.025 & 4,072 & 0.049 & 2,078 \\
-1 MB & 0.247 & 4,244 & 0.507 & 2,067 \\
-10 MB & 2.735 & 3,834 & 5.530 & 1,896 \\
-\midrule
-\multicolumn{5}{@{}l}{Argon2id (64 MiB, 3 passes): 109.9 ms wall, 206.7 ms CPU} \\
+1 MB   & 0.247 & 4,244 & 0.507 & 2,067 \\
+10 MB  & 2.735 & 3,834 & 5.530 & 1,896 \\
 \bottomrule
 \end{tabular}
+
+\vspace{3pt}
+{\footnotesize Argon2id (64 MiB, 3 passes): 109.9 ms wall-clock, 206.7 ms CPU.}
 \end{table}
 
 \begin{figure}[!t]
@@ -768,19 +770,6 @@ Fig.~\ref{fig:ui} shows the Encrypt tab after a message was hidden in the sample
 \caption{Decrypt tab. Top: the correct password recovers the message. Bottom: a wrong password gives only the generic error.}
 \label{fig:uidec}
 \end{figure}
-
-\section{Example Container}\label{app:container}
-The printout below shows the complete container produced for the message ``Meet me at the library at 5 pm.'' (31 characters) with AES-256-GCM. The first 4 bytes are the magic value \texttt{SVS\textbackslash0}, followed by the version (01), the algorithm identifier (01, AES-256-GCM), the 16-byte salt, the 12-byte nonce and the ciphertext length (\texttt{0x24} = 36 bytes). For such a short text, zlib output (36 bytes) is slightly longer than the text itself; compression only pays off for longer messages. The last 16 bytes are the GCM tag. The container is 90 bytes in total: 36 bytes of ciphertext plus the fixed 54-byte overhead. Running the same command again gives a completely different printout, because the salt and nonce are new each time.
-
-\begin{lstlisting}
-offset  bytes
-0000  53 56 53 00 01 01 ff 38 6a 8f f0 d1 57 97 09 ac
-0010  a0 e6 16 7b 46 ca 4a 76 70 33 f5 40 0e 7f 21 04
-0020  96 7a 00 00 00 24 cf be 46 bb a0 db 0c b6 bb 12
-0030  e8 60 63 af 08 c1 cf f8 ac 71 2d 5d 88 5f b0 05
-0040  47 36 f4 a6 22 b2 b6 0b 4c fa a2 34 00 13 12 08
-0050  ba 38 35 45 bf b6 74 ca ec f9
-\end{lstlisting}
 
 \section{Unit Test Run}\label{app:pytest}
 The full unit test suite runs with the single command \texttt{pytest}. The printout below is from the final version of the code; it includes short versions of all seven scenarios on 3-second sample clips.
