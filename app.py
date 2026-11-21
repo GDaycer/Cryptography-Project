@@ -12,7 +12,7 @@ from core import pipeline
 from crypto.ciphers import Algorithm
 from crypto.errors import GENERIC_MESSAGE, DecryptionError
 from scenarios import (a_accuracy, b_degradation, c_incorrect_key, d_performance, e_visual_quality,
-                       f_capacity, g_histogram, samples)  # fmt: skip
+                       f_capacity, g_histogram, h_key_randomness, samples)  # fmt: skip
 from scenarios.base import ScenarioResult
 from stego import dct_qim
 
@@ -21,6 +21,7 @@ LEVEL_LABELS = {
     "Standard: much more text, only if the file is shared unchanged": pipeline.STANDARD,
 }
 DEFAULT_DELTA = int(dct_qim.DEFAULT_DELTA)
+CUSTOM = "Custom"
 
 
 def work_dir() -> Path:
@@ -62,7 +63,7 @@ def encrypt_tab() -> None:
     """Tab 1: hide an encrypted message in a video."""
     algorithm = st.radio("Cipher", list(Algorithm), format_func=lambda a: a.label, horizontal=True)
     level = LEVEL_LABELS[st.radio("Robustness", list(LEVEL_LABELS))]
-    upload = st.file_uploader("Video", type=["mp4", "avi"], key="encrypt_upload")
+    upload = st.file_uploader("Video", type=["mp4", "mkv", "avi"], key="encrypt_upload")
     forget_if_new_file(upload, "encrypt", ["encrypt_result"])
 
     limit = None
@@ -178,11 +179,52 @@ def show_result(result: ScenarioResult) -> None:
     {True: st.success, False: st.error, None: st.info}[result.passed](result.verdict)
     st.dataframe(result.table, hide_index=True, width="stretch")
     for name, table in result.extra_tables.items():
-        st.caption(name.replace("_", " ").capitalize())
+        st.caption(name if name[:1].isupper() else name.replace("_", " ").capitalize())
         st.dataframe(table, hide_index=True, width="stretch")
     for fig in result.figures.values():
         st.pyplot(fig, clear_figure=False)
     result.save()  # CSV and PNG files go to results/
+
+
+def _add_custom(key: str, presets: dict, fmt, to_value) -> None:  # noqa: ANN001
+    """Add button callback: turn the slider value into a selected option and close the slider."""
+    raw = st.session_state[f"{key}_slider"]
+    label = fmt(raw)
+    if label not in presets:
+        st.session_state[f"{key}_custom"][label] = to_value(raw)
+    chosen = [c for c in st.session_state[key] if c != CUSTOM]
+    st.session_state[key] = chosen + ([label] if label not in chosen else [])
+
+
+def values_with_custom(key: str, label: str, presets: dict, fmt, slider: dict,  # noqa: ANN001
+                       to_value=lambda x: x, default: list | None = None) -> dict:  # noqa: ANN001
+    """A multiselect of preset test values plus a "Custom" option.
+
+    Choosing "Custom" shows a slider (``slider`` holds its st.slider arguments)
+    and an Add button; the added value becomes a selected option labelled
+    ``fmt(slider value)``, with ``to_value(slider value)`` as its value, and
+    stays in the list. Returns the selected {label: value}.
+    """
+    custom = st.session_state.setdefault(f"{key}_custom", {})
+    st.session_state.setdefault(key, list(presets) if default is None else default)
+    options = list(presets) + [c for c in custom if c not in presets] + [CUSTOM]
+    chosen = st.multiselect(label, options, key=key)
+    if CUSTOM in chosen:
+        left, right = st.columns([5, 1], vertical_alignment="bottom")
+        left.slider(f"Custom {label[0].lower()}{label[1:]}", key=f"{key}_slider", **slider)
+        right.button("Add", key=f"{key}_add", on_click=_add_custom, args=(key, presets, fmt, to_value),
+                     width="stretch")  # fmt: skip
+    values = {**presets, **custom}
+    return {c: values[c] for c in chosen if c != CUSTOM}
+
+
+def by_value(chosen: dict) -> dict:
+    """The selected {label: value} in ascending order of value."""
+    return dict(sorted(chosen.items(), key=lambda item: item[1]))
+
+
+def _kb_label(kb: int) -> str:
+    return f"{kb // 1024} MB" if kb % 1024 == 0 else f"{kb} KB"
 
 
 def run_test(key: str, runner) -> None:  # noqa: ANN001
@@ -199,7 +241,7 @@ def run_test(key: str, runner) -> None:  # noqa: ANN001
 
 
 def tests_tab() -> None:
-    """Tab 3: the seven test scenarios, with results exported as CSV and PNG."""
+    """Tab 3: the eight test scenarios, with results exported as CSV and PNG."""
     videos = test_videos()
     if videos is None:
         return
@@ -207,20 +249,29 @@ def tests_tab() -> None:
 
     with st.expander("a. Accuracy: payload sizes × formats × ciphers"):
         level = level_choice("a_level", "Standard")
-        chosen = st.multiselect("Payloads", list(a_accuracy.PAYLOADS), list(a_accuracy.PAYLOADS))
-        run_test("a", lambda prog: a_accuracy.run(videos, level, {k: a_accuracy.PAYLOADS[k] for k in chosen},
-                                                  progress=prog))  # fmt: skip
+        fits = min(capacity(str(v), level.id) for v in videos.values())
+        payloads = values_with_custom("a_payloads", "Payloads", a_accuracy.PAYLOADS, lambda n: f"{n:,} B",
+                                      {"min_value": 1, "max_value": max(fits, 1), "value": min(512, max(fits, 1)),
+                                       "format": "%d bytes",
+                                       "help": f"Up to {fits:,} bytes of text fit at the {level.name} level."})  # fmt: skip
+        run_test("a", lambda prog: a_accuracy.run(videos, level, payloads, progress=prog))
 
     with st.expander("b. Degradation: re-encoding, frame loss, file damage"):
         level = level_choice("b_level")
-        c1, c2, c3 = st.columns(3)
-        crfs = c1.multiselect("H.264 CRF", [18, 23, 28, 35], list(b_degradation.CRFS))
-        drops = c2.multiselect("Frames dropped", [0.01, 0.05, 0.1, 0.2], list(b_degradation.DROP_RATES),
-                               format_func=lambda r: f"{r:.0%}")  # fmt: skip
-        flips = c3.multiselect("Bytes flipped", [10, 100, 1000], list(b_degradation.BYTE_FLIPS))
+        crfs = by_value(values_with_custom(
+            "b_crfs", "H.264 CRF", {str(c): c for c in b_degradation.CRFS}, str,
+            {"min_value": 0, "max_value": 51, "value": 26, "format": "CRF %d",
+             "help": "0 is lossless, 23 is the x264 default, 51 is the strongest compression."}))  # fmt: skip
+        drops = by_value(values_with_custom(
+            "b_drops", "Frames dropped", {f"{r:.0%}": r for r in b_degradation.DROP_RATES}, lambda v: f"{v}%",
+            {"min_value": 1, "max_value": 90, "value": 15, "format": "%d%%"}, to_value=lambda v: v / 100))  # fmt: skip
+        flips = by_value(values_with_custom(
+            "b_flips", "Bytes flipped", {str(n): n for n in b_degradation.BYTE_FLIPS}, str,
+            {"min_value": 1, "max_value": 10_000, "value": 50, "format": "%d bytes"}))  # fmt: skip
         text_bytes = st.number_input("Message length (bytes)", 16, 5000, 300, key="b_bytes")
-        run_test("b", lambda prog: b_degradation.run(video, level, int(text_bytes), tuple(crfs), tuple(drops),
-                                                     tuple(flips), progress=prog))  # fmt: skip
+        run_test("b", lambda prog: b_degradation.run(video, level, int(text_bytes), tuple(crfs.values()),
+                                                     tuple(drops.values()), tuple(flips.values()),
+                                                     progress=prog))  # fmt: skip
 
     with st.expander("c. Incorrect key: wrong passwords and tampering"):
         level = level_choice("c_level")
@@ -228,10 +279,12 @@ def tests_tab() -> None:
         run_test("c", lambda prog: c_incorrect_key.run(video, level, runs, progress=prog))
 
     with st.expander("d. Performance: AES-256-GCM vs ChaCha20-Poly1305 (crypto only)"):
-        sizes = st.multiselect("Payload sizes", list(d_performance.SIZES), list(d_performance.SIZES))
+        sizes = by_value(values_with_custom(
+            "d_sizes", "Payload sizes", d_performance.SIZES, _kb_label,
+            {"min_value": 1, "max_value": 50 * 1024, "value": 256, "format": "%d KB"},
+            to_value=lambda kb: kb * 1024))  # fmt: skip
         runs = st.slider("Runs", 1, 10, 5, key="d_runs")
-        run_test("d", lambda prog: d_performance.run({k: d_performance.SIZES[k] for k in sizes}, runs,
-                                                     progress=prog))  # fmt: skip
+        run_test("d", lambda prog: d_performance.run(sizes, runs, progress=prog))
 
     with st.expander("e. Visual quality: PSNR, SSIM, BER per frame"):
         level = level_choice("e_level")
@@ -240,16 +293,31 @@ def tests_tab() -> None:
 
     with st.expander("f. Capacity: payload fill × Δ"):
         level = level_choice("f_level")
-        deltas = st.multiselect("Δ values", [8, 12, 16, 20, 26, 32, 40, 48], list(f_capacity.DELTAS))
-        fills = st.multiselect("Payload fill", [0.1, 0.25, 0.5, 0.75, 1.0], list(f_capacity.FILLS),
-                               format_func=lambda f: f"{f:.0%}")  # fmt: skip
-        run_test("f", lambda prog: f_capacity.run(video, level, tuple(sorted(deltas)), tuple(sorted(fills)),
+        deltas = by_value(values_with_custom(
+            "f_deltas", "Δ values", {str(d): d for d in (8, 12, 16, 20, 26, 32, 40, 48)}, str,
+            {"min_value": pipeline.MIN_DELTA, "max_value": pipeline.MAX_DELTA, "value": 26, "format": "Δ = %d"},
+            default=[str(d) for d in f_capacity.DELTAS]))  # fmt: skip
+        fills = by_value(values_with_custom(
+            "f_fills", "Payload fill", {f"{f:.0%}": f for f in f_capacity.FILLS}, lambda v: f"{v}%",
+            {"min_value": 1, "max_value": 100, "value": 60, "format": "%d%%"}, to_value=lambda v: v / 100))  # fmt: skip
+        run_test("f", lambda prog: f_capacity.run(video, level, tuple(deltas.values()), tuple(fills.values()),
                                                   progress=prog))  # fmt: skip
 
     with st.expander("g. Histogram: original vs stego"):
         level = level_choice("g_level")
         fill = st.slider("Payload fill", 0.1, 1.0, 1.0, 0.05, key="g_fill")
         run_test("g", lambda prog: g_histogram.run(video, level, fill, progress=prog))
+
+    with st.expander("h. Generated keys: uniqueness, unpredictability, randomness (NIST SP 800-22)"):
+        st.caption("Argon2id keys from one password with fresh random salts, as encryption makes them. "
+                   "Uniqueness: no repeats, and key pairs differ in about half their bits. "
+                   "Unpredictability: one salt bit or password character changed alters about half the key bits. "
+                   "Randomness: NIST's 15 statistical tests.")  # fmt: skip
+        keys = st.slider("Keys to generate", 100, 4_000, h_key_randomness.KEYS, 100, key="h_keys",
+                         help=f"Each key is 256 bits and takes about 0.05 s. Four tests need 1,000,000 bits "
+                              f"({h_key_randomness.FULL_KEYS:,} keys); with fewer they are skipped.")  # fmt: skip
+        st.caption(f"{keys * 256:,} bits")
+        run_test("h", lambda prog: h_key_randomness.run(keys, progress=prog))
 
 
 st.set_page_config(page_title="Secure Video Share", layout="centered")

@@ -1,12 +1,15 @@
-"""Tests for the scenarios package: each test a-g runs on a short sample and exports its results."""
+"""Tests for the scenarios package: each test a-h runs on a short sample and exports its results."""
 
+import dataclasses
+import hashlib
+import random
 from pathlib import Path
 
 import pytest
 
 from core import pipeline
 from scenarios import (a_accuracy, b_degradation, c_incorrect_key, d_performance, e_visual_quality,
-                       f_capacity, g_histogram, samples)  # fmt: skip
+                       f_capacity, g_histogram, h_key_randomness, samples)  # fmt: skip
 from scenarios.base import ScenarioResult
 from stego import video_io
 
@@ -95,3 +98,55 @@ def test_g_histogram(clips: dict[str, Path], tmp_path: Path) -> None:
     assert result.passed is None  # informational: no pass/fail verdict
     assert (result.table["intersection"] > 0.8).all()
     check_export(result, tmp_path)
+
+
+def test_h_key_randomness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rng = random.Random(7)  # seeded salts: repeatable, since each check fails random data 1 time in 100
+    monkeypatch.setattr(h_key_randomness, "new_salt", lambda: rng.randbytes(16))
+    result = h_key_randomness.run(keys=200)  # 51,200 bits
+    summary = result.extra_tables["summary"].iloc[0]
+    assert summary["bits"] == 51_200 and summary["key_pairs_compared"] == 200 * 199 // 2
+    assert result.passed, result.table
+    assert list(result.table["property"].unique()) == ["Uniqueness", "Unpredictability", "Randomness"]
+    nist_table = result.extra_tables["NIST SP 800-22"]
+    skipped = set(nist_table.loc[nist_table["result"] == "skipped", "test"])
+    assert "Maurer's universal statistical" in skipped and "Frequency (monobit)" not in skipped
+    check_export(result, tmp_path)
+
+
+def test_h_flags_keys_that_are_not_unique_or_random(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(h_key_randomness, "generate_keys", lambda count, **_: [bytes(range(32))] * count)
+    result = h_key_randomness.run(keys=200)
+    failed = set(result.table.loc[result.table["result"] == "fail", "property"])
+    assert result.passed is False and failed == {"Uniqueness", "Randomness"}
+
+
+def fast_h(monkeypatch: pytest.MonkeyPatch, avalanche_p: float) -> ScenarioResult:
+    """Test h on 200 seeded random keys, SHA-256 in place of Argon2id, one avalanche p-value forced."""
+    rng = random.Random(11)
+    monkeypatch.setattr(h_key_randomness, "generate_keys", lambda count, **_: [rng.randbytes(32) for _ in range(count)])
+    monkeypatch.setattr(h_key_randomness, "derive_all",
+                        lambda pairs: [hashlib.sha256(pw.encode() + salt).digest() for pw, salt in pairs])
+    real = h_key_randomness.key_tests.avalanche
+    forced = {"n": 0}
+
+    def avalanche(name: str, base: bytes, others: list[bytes]):  # noqa: ANN202
+        check = real(name, base, others)
+        forced["n"] += 1
+        return dataclasses.replace(check, p_value=avalanche_p) if forced["n"] == 1 else check
+
+    monkeypatch.setattr(h_key_randomness.key_tests, "avalanche", avalanche)
+    return h_key_randomness.run(keys=200)
+
+
+def test_h_forgives_one_borderline_p_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = fast_h(monkeypatch, 0.005)
+    row = result.table[result.table["check"].str.startswith("One salt bit")].iloc[0]
+    assert row["result"] == "pass (chance)" and result.passed, result.table
+
+
+def test_h_never_forgives_a_tiny_p_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = fast_h(monkeypatch, 0.00005)
+    row = result.table[result.table["check"].str.startswith("One salt bit")].iloc[0]
+    assert row["result"] == "fail" and not result.passed
+    assert "Unpredictability: FAIL" in result.verdict and "1 below 0.0001" in result.verdict

@@ -4,7 +4,7 @@ Secure Video Share System (COM0430 school project): hides a password-encrypted t
 
 ## Requirements
 
-- **Python 3.11 or newer** ([python.org](https://www.python.org/downloads/)). On Windows, tick "Add Python to PATH" in the installer.
+- **Python 3.11 to 3.14** ([python.org](https://www.python.org/downloads/)). On Windows, tick "Add Python to PATH" in the installer. On a Mac, macOS 15 or newer is needed.
 - **Git** ([git-scm.com](https://git-scm.com/)), or download the code as a ZIP instead (see below).
 
 ffmpeg does not need a separate install: it comes with the `imageio-ffmpeg` package.
@@ -40,11 +40,13 @@ ffmpeg does not need a separate install: it comes with the `imageio-ffmpeg` pack
 
 Next time, only activate the venv (`.venv\Scripts\activate`) and run `streamlit run app.py`. After pulling new changes, run `pip install -r requirements.txt` again in case the requirements changed.
 
+The library versions in `requirements.txt` are pinned to the exact versions the tests passed with, so every computer installs the same ones.
+
 ## Usage
 
 - **Encrypt:** upload a video, type the message and a password, choose the cipher and robustness level, and download the stego `.avi`.
 - **Decrypt:** upload the stego `.avi` and enter the password.
-- **Tests:** runs the test scenarios a–g on built-in sample clips (no video of your own needed) or on an uploaded video. Results are saved to `results/` as CSV and PNG.
+- **Tests:** runs the test scenarios a–h on built-in sample clips (no video of your own needed) or on an uploaded video. Test h checks the generated keys for uniqueness, unpredictability and randomness (NIST SP 800-22 statistical tests). Results are saved to `results/` as CSV and PNG.
 
 Share the stego `.avi` as a file (cloud drive, USB stick). Messaging apps and video sites re-compress video: a Standard-level message does not survive that, and a Robust-level message only survives mild re-encoding (H.264 up to CRF 23).
 

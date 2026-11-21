@@ -1,0 +1,835 @@
+\documentclass[10pt,conference,a4paper]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{dblfloatfix}
+\usepackage{float}
+\usepackage{siunitx}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,fit,backgrounds,decorations.pathreplacing}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+
+% Let floats fill more of a page, so figures stay next to their text
+% instead of collecting on pages of their own.
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.6}
+\renewcommand{\textfraction}{0.12}
+\renewcommand{\floatpagefraction}{0.8}
+\renewcommand{\dbltopfraction}{0.85}
+\renewcommand{\dblfloatpagefraction}{0.8}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+
+\lstset{basicstyle=\ttfamily\scriptsize, columns=fullflexible, keepspaces=true,
+        frame=single, framerule=0.3pt, breaklines=true, xleftmargin=2pt, xrightmargin=2pt}
+
+\newcommand{\Dq}{\Delta}
+\newcommand{\note}[1]{}
+
+\begin{document}
+
+\title{Secure Video Share: Hiding Password-Encrypted Text in Video So That It Survives Compression}
+
+\author{\IEEEauthorblockN{Author Name 1, Author Name 2}
+\IEEEauthorblockA{\textit{Department of Computer Engineering}\\
+\textit{University Name}\\
+COM0430 Cryptography, 2026--2027 Fall\\
+email@example.edu}}
+
+\maketitle
+
+\begin{abstract}
+Encryption protects the content of a message but not the fact that it exists; steganography hides that fact by placing the message inside an ordinary carrier. Video is a large and common carrier, but nearly every shared video is re-encoded with a lossy codec, which destroys simple hiding methods such as least-significant-bit embedding. This report presents the Secure Video Share System, a Python application that hides a password-encrypted text message inside a video so that it survives H.264 re-encoding. The message is compressed and encrypted with AES-256-GCM or ChaCha20-Poly1305 under a key derived with Argon2id, in a container whose header is authenticated as associated data. The encrypted bytes are protected with Reed-Solomon coding, repeated up to 64 times across and within frames, and embedded with dithered quantization index modulation into one mid-frequency DCT coefficient of each $8\times8$ luma block. The decoder soft-combines all copies before checking any checksum and detects the embedding parameters by itself. Seven test scenarios evaluate the system. Messages were recovered exactly in all 24 accuracy combinations and after H.264 re-encoding at CRF 18 and 23, MJPEG re-encoding, 20\,\% frame loss and 100 flipped file bytes; CRF 28 is the breaking point. Every modified frame stays above 42.5~dB PSNR and 0.97 SSIM. Wrong passwords and tampering give one generic error with no partial output. AES-256-GCM is about twice as fast as ChaCha20-Poly1305 on large payloads with hardware support, while both take microseconds for typical messages. A histogram analysis shows that the embedding smooths a characteristic pattern of H.264-decoded video, which is reported as a limitation together with directions for future work.
+\end{abstract}
+
+\begin{IEEEkeywords}
+steganography, authenticated encryption, AES-GCM, ChaCha20-Poly1305, Argon2id, discrete cosine transform, quantization index modulation, Reed-Solomon codes, H.264
+\end{IEEEkeywords}
+
+%% ===================================================================
+\section{Introduction}
+%% ===================================================================
+
+Encryption hides \emph{what} a message says, but not \emph{that} a message exists. Anyone watching a channel can see that two parties exchange ciphertext, and in some settings that fact alone draws attention. Steganography addresses the second problem by hiding the message inside an innocent-looking carrier, such as an image, an audio file or a video~\cite{cox2008}. The two techniques complement each other: steganography hides the existence of the message, and encryption protects its content if the hiding is discovered. Kerckhoffs' principle still applies: the method may be public, and the security must rest on the key alone.
+
+Video is an attractive carrier because it is large and very common, so a hidden message has plenty of room and a video file arouses little suspicion. Video is also hostile to hidden data. Almost every video that is shared is re-encoded with a lossy codec such as H.264~\cite{wiegand2003}, which discards exactly the fine detail that simple hiding methods use. A message hidden in the least significant bits (LSBs) of the pixels does not survive even the mildest re-encoding.
+
+This project builds the \emph{Secure Video Share System}, a Python application with a web interface that hides a password-encrypted text message inside a video so that it can still be recovered after the video has been re-encoded. The user chooses a video, types a message and a password, and receives a stego video that looks like the original. The receiver opens the stego video in the same application, enters the password and reads the message. A wrong password or a damaged file gives a single generic error and no partial text.
+
+\subsection{Objectives}
+The project had five objectives:
+\begin{enumerate}
+\item Encrypt the message with modern authenticated encryption, using a key derived from a password, so that a wrong key or any tampering is detected.
+\item Hide the encrypted bytes in the video with a method that survives H.264 re-encoding at the quality levels used in practice.
+\item Keep the visual change below the targets of a peak signal-to-noise ratio (PSNR) of at least \SI{40}{dB} and a mean structural similarity (SSIM) of at least 0.95.
+\item Offer a simple user interface with Encrypt, Decrypt and Tests tabs.
+\item Evaluate the system with seven test scenarios (a--g): accuracy, degradation, incorrect key, performance, visual quality, capacity and histogram analysis.
+\end{enumerate}
+
+\subsection{Scope and Limitations}
+The system hides text, not files. It accepts MP4, MKV and AVI input and always writes an AVI file with the lossless FFV1 codec, so saving the stego video adds no damage of its own. Two \emph{robustness levels} trade capacity for survival. The \emph{Standard} level stores about 500 bytes per frame at $640\times480$ but survives only lossless copies. The \emph{Robust} level stores about 5.4 bytes per frame but survives H.264 re-encoding up to a constant rate factor (CRF) of 23. CRF~28 and above is the documented breaking point.
+
+The following are out of scope: resizing, cropping, rotation and frame-rate changes (they destroy the $8\times8$ block grid or the frame order), very small videos below about $480\times360$ for the Robust level, and resistance to dedicated steganalysis. The hiding layout is not keyed, so anyone with the software can check whether a video carries a message; only the content is protected by the password. Section~\ref{sec:conclusion} lists these points as future work.
+
+\subsection{Report Organization}
+Section~\ref{sec:background} introduces the cryptographic and signal-processing background. Section~\ref{sec:impl} describes the implementation: the cryptographic layer, the hiding method, the error-correction layer, video input and output, the user interface and the test setup. Section~\ref{sec:results} presents the results of the seven test scenarios, and Section~\ref{sec:discussion} discusses them. Section~\ref{sec:conclusion} concludes and lists future work. The appendices contain supporting printouts and parameter tables.
+
+%% ===================================================================
+\section{Background}\label{sec:background}
+%% ===================================================================
+
+\subsection{Authenticated Encryption}
+A cipher used only for confidentiality, such as AES in CBC mode, does not tell the receiver whether the ciphertext was modified, and a wrong key simply produces garbage. \emph{Authenticated encryption with associated data} (AEAD) solves both problems. An AEAD cipher takes a key $K$, a nonce $N$, a plaintext $P$ and optional associated data $A$, and outputs a ciphertext $C$ and an authentication tag $T$. Decryption recomputes the tag and refuses to return any plaintext if it does not match. The associated data is authenticated but not encrypted, which makes it the right place for a header that must stay readable.
+
+\textbf{AES-256-GCM} combines the AES block cipher in counter mode with the GHASH polynomial authenticator~\cite{nist80038d}. It uses a 256-bit key, a 96-bit nonce and a 128-bit tag. Modern x86 and ARM processors have dedicated AES instructions (AES-NI), which make it very fast.
+
+\textbf{ChaCha20-Poly1305} combines the ChaCha20 stream cipher with the Poly1305 authenticator, standardised in RFC~8439~\cite{rfc8439}. It has the same key, nonce and tag sizes. It uses only additions, rotations and XORs, so it is fast in pure software and runs in constant time without special hardware.
+
+Both ciphers are stream-like, so the ciphertext has exactly the length of the plaintext and no padding is needed. Both fail catastrophically if a nonce is ever reused with the same key, so nonces must be unique.
+
+\subsection{Password-Based Key Derivation}
+A password is not a key: it is short, and attackers can guess it. A key derivation function (KDF) turns the password and a random \emph{salt} into a key, and is deliberately slow so that each guess is expensive. \textbf{Argon2}~\cite{rfc9106} won the Password Hashing Competition in 2015. It is \emph{memory-hard}: each evaluation fills and reads a large block of memory, which makes massively parallel guessing on GPUs or custom hardware expensive. The \emph{Argon2id} variant combines data-independent and data-dependent memory access, resisting both side-channel and trade-off attacks, and is the variant recommended by RFC~9106. The salt ensures that two users with the same password get different keys and that precomputed tables are useless.
+
+\subsection{The Discrete Cosine Transform}
+The two-dimensional discrete cosine transform (DCT)~\cite{ahmed1974} expresses an $8\times8$ block of pixels as a weighted sum of 64 cosine patterns, from the flat average (the DC coefficient at position $(0,0)$) to the finest checkerboard at $(7,7)$. For an orthonormal DCT-II, the coefficient at position $(u,v)$ of a block $x$ is
+\begin{equation}
+X(u,v) = \sum_{i=0}^{7}\sum_{j=0}^{7} x(i,j)\, \phi_u(i)\, \phi_v(j),
+\end{equation}
+with $\phi_k(i) = \alpha_k \cos\!\big(\pi(2i+1)k/16\big)$, $\alpha_0 = \sqrt{1/8}$ and $\alpha_k = \sqrt{2/8}$ otherwise. Because the transform is orthonormal, changing one coefficient by $\delta$ changes the block's pixels by $\delta$ times one fixed basis image, and the squared pixel error equals $\delta^2$.
+
+\subsection{Video Compression with H.264}
+H.264/AVC~\cite{wiegand2003} is the most widely used video codec. It predicts each block from earlier pixels, transforms the prediction residual with an integer approximation of the DCT, and \emph{quantizes} the coefficients: it divides them by a step size and rounds. Large step sizes discard small and high-frequency coefficients, which the eye barely notices. The x264 encoder's \emph{constant rate factor} (CRF) sets the overall quality: CRF~18 is visually near-lossless, CRF~23 is the default, and CRF~28 is visibly compressed.
+
+Frames come in three types. \emph{I-frames} are coded on their own. \emph{P-frames} and \emph{B-frames} are predicted from other frames, and the encoder spends very few bits on their residuals. A hidden signal that is not part of the scene looks like residual noise, so it is damaged far more in P- and B-frames than in I-frames. Since re-encoders insert I-frames only every few seconds, the P/B behaviour is what matters for a hidden message.
+
+\subsection{Quantization Index Modulation}
+\emph{Quantization index modulation} (QIM)~\cite{chen2001} hides a bit in a real value by quantizing it to one of two interleaved lattices: values for bit~0 sit on even multiples of a step $\Dq$, values for bit~1 on odd multiples. The reader quantizes the received value and reads which lattice is nearest. A value can move by up to $\Dq/2$ before the bit flips, so $\Dq$ sets the trade-off between robustness and visibility. \emph{Dither modulation} shifts the lattices by a pseudo-random offset known to both sides. Chen and Wornell showed that QIM approaches the capacity limits of information embedding, far beyond spread-spectrum methods at the same distortion~\cite{chen2001}. Applied to mid-frequency DCT coefficients, QIM is a classic choice for watermarks that must survive JPEG and video compression~\cite{cox2008}.
+
+\subsection{Reed-Solomon Codes}
+A Reed-Solomon (RS) code~\cite{reed1960} adds $2t$ parity bytes to a block of data bytes and can then correct any $t$ wrong bytes, or up to $2t$ \emph{erasures}: bytes whose position is known to be unreliable. This project uses RS(255,223): 32 parity bytes per 255-byte codeword, correcting 16 errors or 32 erasures. RS codes correct whole bytes, so a burst of bit errors within one byte costs only one symbol.
+
+\subsection{Quality and Detectability Metrics}
+The \emph{peak signal-to-noise ratio} measures pixel distortion:
+\begin{equation}
+\mathrm{PSNR} = 10\log_{10}\frac{255^2}{\mathrm{MSE}}\ \text{dB}.
+\end{equation}
+Above about \SI{40}{dB}, differences are generally invisible. The \emph{structural similarity index} (SSIM)~\cite{wang2004} compares local luminance, contrast and structure and tracks perceived quality better than PSNR; it equals 1 for identical images. The \emph{bit error rate} (BER) is the fraction of hidden bits read back wrongly.
+
+Simple steganalysis compares histograms. The chi-square attack of Westfeld and Pfitzmann~\cite{westfeld2000} detects LSB embedding from the pairs of values it equalises. This project compares original and stego histograms with the chi-square distance, the Kullback-Leibler (KL) divergence and the histogram intersection.
+
+%% ===================================================================
+\section{Implementation}\label{sec:impl}
+%% ===================================================================
+
+The system is written in Python~3.11. Table~\ref{tab:libs} lists the libraries it uses. All logic lives in importable modules; the Streamlit user interface only calls them, and the unit tests and test scenarios call exactly the same code.
+
+\begin{table}[!t]
+\centering
+\caption{Libraries Used}\label{tab:libs}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Library & Purpose \\
+\midrule
+\texttt{cryptography}~\cite{pyca} & AES-256-GCM, ChaCha20-Poly1305 \\
+\texttt{argon2-cffi} & Argon2id key derivation \\
+\texttt{numpy}, \texttt{opencv} & Frames, colour conversion, DCT \\
+\texttt{imageio-ffmpeg}~\cite{ffmpeg} & Bundled ffmpeg: FFV1, audio, re-encoding \\
+\texttt{reedsolo} & Reed-Solomon coding \\
+\texttt{scikit-image} & SSIM, sample images \\
+\texttt{psutil}, \texttt{tracemalloc} & CPU time, peak memory \\
+\texttt{pandas}, \texttt{matplotlib} & Result tables and charts \\
+\texttt{streamlit} & Web user interface \\
+\texttt{pytest} & Unit tests \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Architecture}
+Fig.~\ref{fig:arch} shows the module structure. The \texttt{core/pipeline.py} module provides the two entry points, \texttt{encode(video, text, password, algorithm)} and \texttt{decode(video, password)}. The \texttt{crypto} package derives keys, encrypts and builds the container; the \texttt{stego} package performs the DCT-QIM embedding, the error correction and the video input/output. The \texttt{scenarios} package implements the seven tests, and \texttt{metrics} computes PSNR, SSIM, BER, histogram distances and performance figures.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, font=\scriptsize, minimum height=6mm, inner sep=2pt},
+  arr/.style={-{Stealth[length=2mm]}, semithick}]
+\node[box, fill=blue!8, minimum width=7.8cm] (ui) {\texttt{app.py}: Streamlit UI (Encrypt, Decrypt, Tests tabs)};
+\node[box, fill=orange!12, below=5mm of ui.south west, anchor=north west, minimum width=4.6cm] (pipe) {\texttt{core/pipeline.py}\\ \texttt{encode()} / \texttt{decode()}};
+\node[box, fill=green!10, below=5mm of ui.south east, anchor=north east, minimum width=2.9cm] (scen) {\texttt{scenarios/}\\ tests a--g, samples};
+\node[box, fill=red!8, below=5mm of pipe.south west, anchor=north west, minimum width=2.2cm] (crypto) {\texttt{crypto/}\\ keygen, ciphers,\\ container};
+\node[box, fill=red!8, right=2mm of crypto, minimum width=2.2cm] (stego) {\texttt{stego/}\\ dct\_qim, ecc,\\ video\_io};
+\node[box, fill=green!10, below=5mm of scen, minimum width=2.9cm] (metrics) {\texttt{metrics/}\\ quality, histogram,\\ perf};
+\draw[arr] (ui.south -| pipe) -- (pipe);
+\draw[arr] (ui.south -| scen) -- (scen);
+\draw[arr] (pipe.south -| crypto) -- (crypto);
+\draw[arr] (pipe.south -| stego) -- (stego);
+\draw[arr] (scen) -- (metrics);
+\draw[arr] (scen.west) -- (pipe.east);
+\end{tikzpicture}
+\caption{Module structure. The user interface and the test scenarios both go through the same two pipeline functions, so the tests exercise exactly the code that users run.}
+\label{fig:arch}
+\end{figure}
+
+Fig.~\ref{fig:flow} shows the data flow. On encryption, the text is compressed, encrypted and wrapped in a container; the container is protected with Reed-Solomon parity, split into chunks and embedded into the luma channel of the first frames of the video, which is then written losslessly together with the original audio. Decryption reverses each step.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[
+  st/.style={draw, rounded corners=2pt, align=center, font=\scriptsize, minimum width=2.15cm, minimum height=6.5mm, inner sep=1.5pt},
+  arr/.style={-{Stealth[length=1.8mm]}, semithick}]
+\node[st, fill=gray!10] (t) {Text + password};
+\node[st, fill=red!8, below=3mm of t] (z) {zlib compress};
+\node[st, fill=red!8, below=3mm of z] (k) {Argon2id key\\ (random salt)};
+\node[st, fill=red!8, below=3mm of k] (e) {AEAD encrypt\\ (random nonce)};
+\node[st, fill=red!8, below=3mm of e] (c) {Container\\ (header = AAD)};
+\node[st, fill=orange!12, right=6mm of t] (rs) {Reed-Solomon\\ RS(255,223)};
+\node[st, fill=orange!12, below=3mm of rs] (ch) {Stripe into K\\ chunks + CRC32};
+\node[st, fill=orange!12, below=3mm of ch] (sch) {Schedule copies\\ + frame headers};
+\node[st, fill=blue!8, below=3mm of sch] (q) {DCT-QIM on Y,\\ coeff.\ (3,3), $\Dq$};
+\node[st, fill=blue!8, below=3mm of q] (o) {FFV1 AVI\\ + original audio};
+\draw[arr] (t) -- (z); \draw[arr] (z) -- (k); \draw[arr] (k) -- (e); \draw[arr] (e) -- (c);
+\draw[arr] (c.east) -- ++(3mm,0) |- (rs.west);
+\draw[arr] (rs) -- (ch); \draw[arr] (ch) -- (sch); \draw[arr] (sch) -- (q); \draw[arr] (q) -- (o);
+\node[font=\scriptsize\itshape, above=0.5mm of t] {cryptographic layer};
+\node[font=\scriptsize\itshape, above=0.5mm of rs] {hiding layer};
+\end{tikzpicture}
+\caption{Encryption data flow. Decryption runs the same steps in reverse: read the coefficients, find $\Dq$ and the level, combine all copies, correct errors, parse the container, derive the key and decrypt.}
+\label{fig:flow}
+\end{figure}
+
+\subsection{Cryptographic Layer}
+
+\subsubsection{Key derivation}
+A 32-byte key is derived from the UTF-8 password and a 16-byte salt with Argon2id using 64~MiB of memory, 3 passes and a parallelism of 4. The salt and the 12-byte nonce are generated with Python's \texttt{secrets} module, which reads the operating system's cryptographically secure random number generator. A fresh salt and nonce are drawn for every message, so the same text encrypted twice with the same password gives unrelated output, and a key--nonce pair is never reused. The pseudo-random \texttt{random} module and fixed values are never used for these.
+
+\subsubsection{Ciphers}
+AES-256-GCM and ChaCha20-Poly1305 are taken from the \texttt{cryptography} library and placed behind one interface, \texttt{encrypt(key, nonce, plaintext, aad)} and \texttt{decrypt(key, nonce, ciphertext, aad)}. The pair was chosen because both are AEAD ciphers without padding, both use the same key and nonce sizes and therefore the same container layout, and they differ in where their speed comes from (hardware versus software), which gives the performance test a meaningful comparison. ECB, CBC and RSA were rejected: ECB leaks patterns, CBC needs padding and separate authentication, and RSA cannot encrypt long text directly.
+
+\subsubsection{Container format}
+Fig.~\ref{fig:container} shows the byte layout of the container, the exact bytes that are hidden in the video. The 38-byte header holds a magic value (\texttt{SVS\textbackslash0}), a version number, the algorithm identifier, the salt, the nonce and the ciphertext length, as big-endian integers. The header is passed to the cipher as associated data, so changing any header byte, such as the algorithm identifier or the salt, makes decryption fail. Because the algorithm identifier is stored, the receiver does not need to choose the cipher. The text is compressed with zlib before encryption, which increases the effective capacity for ordinary text. The fixed overhead is 54~bytes: 38 for the header and 16 for the tag.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[
+  f/.style={draw, minimum height=7mm, align=center, font=\scriptsize, inner sep=1pt},
+  every node/.style={}]
+\node[f, fill=gray!15, minimum width=7mm] (m) {MAGIC\\4};
+\node[f, fill=gray!15, minimum width=5mm, right=0pt of m] (v) {V\\1};
+\node[f, fill=gray!15, minimum width=5mm, right=0pt of v] (a) {ALG\\1};
+\node[f, fill=gray!15, minimum width=12mm, right=0pt of a] (s) {SALT\\16};
+\node[f, fill=gray!15, minimum width=10mm, right=0pt of s] (n) {NONCE\\12};
+\node[f, fill=gray!15, minimum width=6mm, right=0pt of n] (l) {LEN\\4};
+\node[f, fill=red!10, minimum width=15mm, right=0pt of l] (ct) {CIPHERTEXT\\LEN};
+\node[f, fill=red!10, minimum width=7mm, right=0pt of ct] (tg) {TAG\\16};
+\draw[decorate, decoration={brace, amplitude=3pt, mirror}] ([yshift=-1mm]m.south west) -- ([yshift=-1mm]l.south east) node[midway, below=2pt, font=\scriptsize] {header, 38 bytes, authenticated as AAD};
+\draw[decorate, decoration={brace, amplitude=3pt}] ([yshift=1mm]ct.north west) -- ([yshift=1mm]tg.north east) node[midway, above=2pt, font=\scriptsize] {AEAD output};
+\end{tikzpicture}
+\caption{Container layout (field sizes in bytes, big-endian). The ciphertext is the zlib-compressed text encrypted with the chosen cipher.}
+\label{fig:container}
+\end{figure}
+
+\subsubsection{Uniform error handling}
+Every failure while opening a container (a malformed header, a wrong password, a modified byte, invalid compressed data, invalid UTF-8) and every failure while extracting the hidden data raises the same exception type, and the user interface shows only ``Wrong password or corrupted data.'' The error never reveals which step failed, and no partial plaintext is ever returned. Argon2id runs even when the header is malformed, so that the response time does not reveal the failing step either. Test~c verifies this behaviour.
+
+\subsection{Design Evolution of the Hiding Method}\label{sec:evolution}
+The final hiding method was not the first one. Four earlier decisions were revised during development, and the reasons are instructive.
+
+\subsubsection{From pixel LSB to the transform domain}
+The first plan was least-significant-bit (LSB) embedding, the textbook steganography method: overwrite the lowest bit of each pixel value with a message bit. It failed before compression even entered the picture. Pixel values in a video frame must be whole numbers from 0 to 255 (\texttt{uint8}). Whenever the frame passes through any floating-point step, such as a colour-space conversion, the values become decimals, and the final step that saves the frame, \texttt{np.clip(frame, 0, 255).astype(np.uint8)}, rounds them back to integers. A rounding error of only $\pm1$ is exactly the size of the LSB, so the rounding alone destroyed the hidden bits. Lossy compression, which changes pixel values by far more than one level, would destroy them completely. The project therefore moved to the DCT domain, where a bit is carried by the \emph{size} of a coefficient rather than by one fragile bit, and a change of $\pm\Dq/2$ is tolerated.
+
+\subsubsection{From high to lower frequencies}
+The first DCT experiments placed the bits in high-frequency coefficients, because changes there are the least visible. This also failed, for a fundamental reason: H.264 is specifically engineered to discard high-frequency detail, since the eye barely notices it and removing it saves the most bits. The quantizer therefore deleted the hidden data first. The embedding was moved to lower frequencies, to the mid-frequency coefficient $(3,3)$, which the codec keeps far better. The lowest frequencies, including the DC coefficient, were avoided because changes there are clearly visible as blotches. The sweep summarised in Table~\ref{tab:delta} confirmed $(3,3)$ as the best compromise.
+
+\subsubsection{More repetition}
+The first robust configuration stored 32 copies of each bit (8 per frame $\times$ 4 frames). It recovered the message at CRF~18 and 23 on the photographic test clips, but failed every time at CRF~23 on a synthetic noise-texture clip, where about a third of the raw bits were wrong. The repetition was increased to 64 copies (8 per frame $\times$ 8 frames), which recovered every clip at CRF~18 and 23 and lowered the worst-case Reed-Solomon load at CRF~23 from 5.75 to 0.25 corrected bytes per codeword (Table~\ref{tab:repeat}). The price is half of the Robust capacity.
+
+\begin{table}[!t]
+\centering
+\caption{Effect of Increasing the Repetition (5 Clips $\times$ 3 Payloads, $640\times480$)}\label{tab:repeat}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Copies per bit & CRF 18 & CRF 23 & CRF 28 & RS load at CRF 23 \\
+\midrule
+$8\times4 = 32$ & 15/15 & 15/15 & 0/15 & 5.75 B/codeword \\
+$\mathbf{8\times8 = 64}$ & \textbf{15/15} & \textbf{15/15} & 6/15 & \textbf{0.25 B/codeword} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{From RGB to YUV 4:4:4 output}
+The first version wrote the stego video as FFV1 with RGB frames, which is bit-exact. In practice the stego video looked yellowish in the VLC media player, because the player converted the RGB frames for display with different colour assumptions. The output format was changed to YUV 4:4:4 with limited range and BT.601 colour, the layout that players expect; the colours then matched the original exactly. Section~\ref{sec:videoio} quantifies the small cost of this change.
+
+\subsection{Hiding Method: DCT-QIM on the Luma Channel}
+
+\subsubsection{Embedding}
+Each frame is converted from BGR to the YCrCb colour space and only the luma (Y) channel is used, because H.264 keeps luma at full resolution while it halves the chroma resolution in both directions. The Y plane is divided into $8\times8$ blocks, which matches the transform grid of most codecs and gives $80\times60 = 4{,}800$ blocks in a $640\times480$ frame. Each block carries one bit in its DCT coefficient at position $(3,3)$.
+
+Let $c$ be the coefficient, $b\in\{0,1\}$ the bit, $\Dq$ the step size and $d\in[0,2)$ the block's dither value. The coefficient is moved to the nearest point of the lattice $(2k+b+d)\Dq$:
+\begin{equation}
+c' = 2\Dq \cdot \mathrm{round}\!\left(\frac{c-(b+d)\Dq}{2\Dq}\right) + (b+d)\Dq .
+\label{eq:qim}
+\end{equation}
+The bit is read back as
+\begin{equation}
+\hat b = \mathrm{round}\!\left(\frac{c}{\Dq} - d\right) \bmod 2 .
+\label{eq:qimread}
+\end{equation}
+Because only one coefficient per block changes, the forward and inverse DCT reduce to a projection onto, and an update along, one basis image, which is computed for all blocks at once with NumPy. The modified Y channel is converted back to BGR and rounded to 8-bit pixels.
+
+\subsubsection{Choice of coefficient and step size}
+A mid-frequency coefficient is a compromise: low frequencies are visible, while high frequencies are the first to be quantized away by the codec. A prototype study embedded random bits in every block of five test clips (four photographs and one synthetic texture, panned slowly so that the encoder produced real P- and B-frames), re-encoded them with x264 at CRF 18, 23 and 28, and measured the raw BER for eight coefficient positions and seven step sizes. The position mattered much less than $\Dq$ and the CRF; $(3,3)$ was the best or close to it in P/B frames.
+
+Table~\ref{tab:delta} shows the trade-off for $\Dq$. The QIM error in the coefficient is roughly uniform in $[-\Dq,\Dq]$, so the pixel mean squared error is about $\Dq^2/192$ and the PSNR follows directly from $\Dq$. SSIM, not PSNR, is the binding target. $\Dq = 26$ is the largest step that keeps the mean SSIM at about 0.95, and it needs roughly four times fewer copies per bit at CRF~23 than $\Dq = 16$. It is therefore the default; the user can choose any integer from 4 to 64.
+
+\begin{table}[!t]
+\centering
+\caption{Step Size Trade-Off (Coefficient (3,3), Prototype Study, Raw BER in P/B Frames)}\label{tab:delta}
+\begin{tabular}{@{}rccccc@{}}
+\toprule
+$\Dq$ & PSNR (dB) & SSIM & CRF 18 & CRF 23 & CRF 28 \\
+\midrule
+16 & 45.7 & 0.982 & 0.212 & 0.358 & 0.486 \\
+24 & 42.1 & 0.961 & 0.101 & 0.216 & 0.419 \\
+\textbf{26} & \textbf{41.7} & \textbf{0.958} & \textbf{0.090} & \textbf{0.204} & \textbf{0.419} \\
+28 & 40.8 & 0.949 & 0.075 & 0.178 & 0.387 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:delta} also shows why the error-correction layer has to be strong: even at CRF~18, about one bit in eleven is wrong after re-encoding, and at CRF~23 one in five. Additional experiments explained the errors. H.264 shrinks the coefficients (by a gain of 0.84--0.88 in I-frames at CRF~23, down to 0.32--0.40 in P/B frames at CRF~28), so a 1-bit stored at an odd multiple of $\Dq$ decays towards an even multiple, and the errors are lopsided towards 1-bits flipping to 0.
+
+\subsubsection{Dither}
+Without dither, blocks that the codec flattens completely (dark, flat or clipped areas) end with a coefficient of zero and always decode as a confident 0, and they do so in the same way in every frame. Such systematic errors do not average out. With a fixed pseudo-random dither $d$ per block, a zero coefficient decodes as a \emph{random} bit, which turns bias into noise that combining many copies removes. The dither is generated from a fixed seed and the frame's block count, so the decoder can reproduce it.
+
+\subsubsection{Soft decisions}
+Instead of a hard bit, the decoder computes a soft value per block,
+\begin{equation}
+s = \cos\!\left(\pi\left(\frac{c}{\Dq} - d\right)\right) \in [-1, 1],
+\end{equation}
+which is $+1$ on the bit-0 lattice, $-1$ on the bit-1 lattice and near 0 halfway between. Copies of the same bit are combined by summing their soft values and taking the sign. Unlike a majority vote, this gives uncertain copies less weight; in the prototype it lowered the BER at CRF~28 with 9 copies from 0.079 to 0.016.
+
+\subsection{Error-Correction and Synchronisation Layer}
+
+Raw error rates of 10--35\,\% after re-encoding, combined with an AEAD cipher that rejects even one wrong bit, require a layered design. Fig.~\ref{fig:layout} summarises it.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[
+  b/.style={draw, minimum height=5mm, font=\scriptsize, align=center, inner sep=1pt},
+  lab/.style={font=\scriptsize, anchor=east}]
+% stream
+\node[lab] at (0,0) {RS stream};
+\foreach \i/\c in {0/red!20,1/blue!15,2/green!20,3/red!20,4/blue!15,5/green!20,6/red!20,7/blue!15,8/green!20} {
+  \node[b, fill=\c, minimum width=6mm] at (0.35+\i*0.62,0) {};
+}
+\node[font=\scriptsize] at (6.3,0) {$\cdots$};
+% chunks
+\node[lab] at (0,-0.9) {chunks};
+\node[b, fill=red!20, minimum width=1.7cm] (c0) at (1.2,-0.9) {chunk 0 +T+CRC};
+\node[b, fill=blue!15, minimum width=1.7cm] (c1) at (3.05,-0.9) {chunk 1 +T+CRC};
+\node[b, fill=green!20, minimum width=1.7cm] (c2) at (4.9,-0.9) {chunk 2 +T+CRC};
+% frames
+\node[lab] at (0,-1.9) {frames};
+\foreach \i/\c/\t in {0/blue!15/1,1/green!20/2,2/red!20/0,3/red!20/0,4/blue!15/1,5/green!20/2} {
+  \node[b, fill=\c, minimum width=8.5mm, minimum height=8mm] at (0.45+\i*0.98,-1.9) {F\i\\[-1pt] c\t};
+}
+\node[font=\scriptsize] at (6.3,-1.9) {$\cdots$};
+\draw[decorate, decoration={brace, amplitude=3pt, mirror}] (0.0,-2.4) -- (2.88,-2.4) node[midway, below=2pt, font=\scriptsize] {round 0};
+\draw[decorate, decoration={brace, amplitude=3pt, mirror}] (2.96,-2.4) -- (5.84,-2.4) node[midway, below=2pt, font=\scriptsize] {round 1 (new order)};
+\end{tikzpicture}
+\caption{Error-correction layout for $K=3$ chunks. The Reed-Solomon stream is striped byte-wise over the chunks; each chunk gets a trailer (T: $K$ and stream length) and a CRC32. Each frame carries one chunk copy plus a repeated frame header. Each round of $K$ frames carries every chunk once, in a shuffled order.}
+\label{fig:layout}
+\end{figure}
+
+\subsubsection{Reed-Solomon coding and striping}
+The container is encoded with RS(255,223). The resulting stream is \emph{striped} byte by byte over $K$ chunks: chunk $i$ holds bytes $i, i+K, i+2K, \dots$ If one chunk is lost entirely, each codeword loses only a few bytes, which RS can repair, instead of one codeword losing all of them. Each chunk receives a 6-byte trailer (the chunk count $K$ and the stream length) and a CRC32 checksum. Unused space is filled with random bytes rather than zeros, so it leaves no recognisable pattern.
+
+\subsubsection{Frame headers}
+Each frame carries one copy of one chunk and a 5-byte frame header (chunk index, copy number and a CRC-16). The CRC is salted with the robustness level, so a header only validates under the correct layout. Because one bit in five may be wrong after re-encoding, the header is repeated many times inside the frame (3 times at Standard, 24 times at Robust) and its copies are soft-combined before the CRC is checked.
+
+\subsubsection{Repetition and schedule}
+At the Robust level, every chunk bit is stored 8 times inside a frame and every chunk is stored in 8 different frames, for 64 copies per bit. Frames are organised in rounds of $K$; each round carries one copy of every chunk, in an order that is shuffled per round. The shuffle was added after a bug: with $K=4$, the chunk order lined up with x264's 4-frame I/P/B pattern and one chunk only ever landed on B-frames, so it was never recovered. Each copy is also placed at a different, pseudo-randomly permuted set of block positions, because copies at the same position in neighbouring frames see almost the same content and fail together. In the prototype, this permutation reduced the BER of 108 combined copies from 0.0026 to 0.
+
+\subsubsection{Robustness levels}
+Table~\ref{tab:levels} compares the two levels. At $640\times480$, the Robust layout reserves $24 \times 40 = 960$ blocks for frame headers; the remaining 3,840 blocks hold 8 copies of a 480-bit (60-byte) chunk, of which 50 bytes are stream data. Each chunk occupies 8 frames, so a frame contributes $50/8 = 6.25$ stream bytes, or about 5.4 payload bytes after Reed-Solomon parity. A 10-second clip at 25 frames per second therefore holds about 1.3~KB at the Robust level and about 125~KB at the Standard level. Only the frames the payload needs are modified; the rest of the video is copied unchanged.
+
+\begin{table}[!t]
+\centering
+\caption{Robustness Levels at $640\times480$}\label{tab:levels}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & Standard & Robust \\
+\midrule
+Header copies per frame & 3 & 24 \\
+Copies of each bit per frame & 1 & 8 \\
+Frames per chunk & 1 & 8 \\
+Total copies per bit & 1 & 64 \\
+Payload per frame & $\approx$503 B & $\approx$5.4 B \\
+Survives & lossless copies & H.264 up to CRF 23 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Decoding}
+The decoder does not need to be told the step size or the level. It proceeds as follows:
+\begin{enumerate}
+\item Read the $(3,3)$ coefficient of every block of every frame.
+\item For each candidate level and each integer $\Dq$ from 4 to 64, count the frames whose header validates in the first 64 frames, and try the candidates in order of agreement.
+\item Assign each frame to a chunk copy: by its header if it validates; otherwise by the schedule if no frame was dropped between two known frames; otherwise by correlating the frame with every chunk estimate (accepting a match only above a $z$-score of 6).
+\item Sum the soft values of all copies of every chunk, then check each chunk's CRC32.
+\item Reassemble the stream and run RS decoding. If there are too many errors, mark the least confident bytes as erasures (at most 24, keeping 8 parity bytes to detect nonsense) and retry.
+\item Accept the result only if it parses as a well-formed container, then derive the key and decrypt.
+\end{enumerate}
+
+\subsection{Video Input and Output}\label{sec:videoio}
+Frames are read and written through the ffmpeg binary bundled with \texttt{imageio-ffmpeg}, with frame-rate conversion disabled so that no frames are duplicated or dropped on reading. The stego video is written as an AVI file with the lossless FFV1 codec~\cite{rfc9043} in YUV 4:4:4, limited range, BT.601, and the original audio is muxed back in. As described in Section~\ref{sec:evolution}, an earlier RGB output displayed with a yellowish tint. The BGR-to-YUV conversion rounds pixels by at most 2 levels (0.4 on average), which flips none of the hidden bits.
+
+\subsection{User Interface}
+The user interface is a Streamlit web application with three tabs (Fig.~\ref{fig:ui} in Appendix~\ref{app:ui}). The \emph{Encrypt} tab takes the cipher, the robustness level, the video, the message and the password, shows the maximum message length for the uploaded video, runs the pipeline with a progress bar, reports the encryption time, embedding time, PSNR and number of modified frames, and offers the stego video for download. The \emph{Decrypt} tab takes the stego video (AVI, MP4 or MKV, so that a re-encoded copy also works) and the password, and shows the message or the generic error. The \emph{Tests} tab runs the seven scenarios with editable parameters and shows each result as a verdict, a table and charts, which are also saved as CSV and PNG files.
+
+\subsection{Testing Methodology}
+\subsubsection{Unit tests}
+Every module received \texttt{pytest} unit tests before the next layer was built on it; the suite contains 171 test cases in 12 files. They cover, for example, that a fresh salt and nonce are used on every encryption, that changing any single byte of a container fails decryption, that hidden bits survive the FFV1 file, that frames can be assigned after frames are dropped, and that only the necessary frames are modified. Appendix~\ref{app:pytest} shows a test run.
+
+\subsubsection{Sample videos}
+So that results can be repeated, the test scenarios use synthetic sample clips generated from a fixed seed: a 10-second, $640\times480$, 25 frames-per-second pan across four photographs bundled with scikit-image, with a moving textured square, light noise and a \SI{440}{Hz} audio tone. The clip is produced as MP4 (H.264), MKV (H.264) and AVI (MJPEG). Tests b--g use the MP4 version. The user can also run every test on their own video.
+
+\subsubsection{Test environment}
+All results in Section~\ref{sec:results} come from one run of every scenario with its default parameters on a 4-core Linux virtual machine with AES-NI support, Python~3.11. Timings on other computers will differ; all other results are deterministic apart from the random salt, nonce and filler bytes.
+
+%% ===================================================================
+\section{Results}\label{sec:results}
+%% ===================================================================
+
+This section presents the seven test scenarios. Each scenario is a module in the \texttt{scenarios} package; it runs through the same \texttt{encode} and \texttt{decode} functions as the user interface and saves its table as CSV and its charts as PNG. The charts in this section are the exported PNG files. Table~\ref{tab:summary} gives an overview.
+
+\begin{table*}[!t]
+\centering
+\caption{Summary of the Seven Test Scenarios (Default Parameters, Built-in Samples)}\label{tab:summary}
+\begin{tabular}{@{}llp{11.2cm}@{}}
+\toprule
+Test & Outcome & Main result \\
+\midrule
+a. Accuracy & pass (24/24) & Every payload size (16~B to the 125~KB maximum) $\times$ MP4, MKV, AVI $\times$ both ciphers decrypts to exactly the original text (Standard level). \\
+b. Degradation & pass & Robust level: recovered after H.264 CRF 18 and 23, MJPEG, 1--20\,\% frame loss and 10 or 100 flipped bytes; lost at CRF 28, CRF 35 and 1,000 flipped bytes. Breaking point CRF 28. \\
+c. Incorrect key & pass & All 6 failure cases show only the generic error and no text; failing cases take 2.8--4.2~s, within a factor of 1.47. \\
+d. Performance & comparison & At 10~MB, AES-256-GCM encrypts at 3,834~MB/s and ChaCha20-Poly1305 at 1,896~MB/s; at 1~KB they are equal. Argon2id costs 110~ms per message. \\
+e. Visual quality & pass & 96 modified frames: mean PSNR 42.7~dB (min 42.5), mean SSIM 0.972 (min 0.971), extraction BER 0. Encryption 0.12~s vs.\ embedding 14.2~s. \\
+f. Capacity & pass & Robust capacity of the 10~s clip: 1,338 container bytes. $\Dq$ = 16, 26 and 32 meet both targets at every payload; $\Dq$ = 40 does not. \\
+g. Histogram & informational & Histogram intersection 0.87--0.96 per channel; the comb pattern in the Y histogram of the H.264 source is smoothed by embedding. \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Test a: Accuracy}
+\emph{Method.} Messages of 16~B, 1~KB, 10~KB and the maximum capacity of the clip were hidden at the Standard level in the MP4, MKV and AVI versions of the sample clip with both ciphers, and decrypted again. The test passes if the decrypted text is identical to the original, character for character.
+
+\emph{Result.} All 24 combinations passed (Fig.~\ref{fig:a}). The maximum payload was 125,602 bytes of random text, which modified 208 of the 250 frames. Small messages modified a single frame. Encoding took 1.7--4.5~s and decoding 2.6--4.7~s per combination. The input container format makes no difference, because the frames are decoded to raw pixels before embedding, and the cipher makes no difference, because both produce ciphertext of the same length.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_a_matrix.png}
+\caption{Test a: pass/fail matrix for four payload sizes (columns) and three input formats $\times$ two ciphers (rows). Every cell passed.}
+\label{fig:a}
+\end{figure}
+
+\subsection{Test b: Degradation}
+\emph{Method.} A 300-byte message was hidden at the Robust level. The stego video was then damaged in thirteen ways: re-encoding with H.264 at CRF 18, 23, 28 and 35 and with MJPEG (quality~5); dropping 1, 5, 10 and 20\,\% of the frames at random; and flipping 10, 100 and 1,000 random bits in the file (one bit per chosen byte, outside the file header). For each condition, the test measured the raw BER of every block before error correction, the BER of the chunk bits after all copies were combined (but before Reed-Solomon), and whether the text was recovered.
+
+\begin{table}[!t]
+\centering
+\caption{Test b: Degradation Results (Robust Level, 300-Byte Message)}\label{tab:b}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Condition & Raw BER & Combined & Frames & Recovered \\
+\midrule
+No degradation & 0.000 & 0.000 & 72 & yes \\
+H.264 CRF 18 & 0.140 & 0.000 & 72 & yes \\
+H.264 CRF 23 & 0.233 & 0.000 & 72 & yes \\
+H.264 CRF 28 & 0.408 & 0.062 & 69 & \textbf{no} \\
+H.264 CRF 35 & 0.496 & --- & 0 & \textbf{no} \\
+MJPEG q5 & 0.002 & 0.000 & 72 & yes \\
+Drop 1\,\% of frames & 0.000 & 0.000 & 72 & yes \\
+Drop 5\,\% of frames & 0.000 & 0.000 & 68 & yes \\
+Drop 10\,\% of frames & 0.000 & 0.000 & 66 & yes \\
+Drop 20\,\% of frames & 0.000 & 0.000 & 62 & yes \\
+Flip 10 bytes & 0.049 & 0.000 & 72 & yes \\
+Flip 100 bytes & 0.198 & 0.000 & 68 & yes \\
+Flip 1,000 bytes & 0.440 & 0.023 & 12 & \textbf{no} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.85\textwidth]{test_b_degradation_ber.png}
+\caption{Test b: bit error rate before error correction (blue) and after combining all copies (orange) for each degradation. A tick marks conditions where the text was recovered. ``n/a'' at CRF 35 means no frame could be assigned, so there was nothing to combine.}
+\label{fig:b}
+\end{figure*}
+
+\emph{Result.} Table~\ref{tab:b} and Fig.~\ref{fig:b} show the results. The message survived 10 of the 13 conditions, including the two target re-encodings, CRF~18 and CRF~23, so the test passes. The most important observation is the gap between the two BER columns. At CRF~23, 23\,\% of the raw bits were wrong, yet after soft-combining the 64 copies not a single chunk bit was wrong: repetition and soft combining do almost all the work, and Reed-Solomon only has to clean up. At CRF~28, 41\,\% of the raw bits were wrong and 6\,\% of the combined bits were still wrong, which is beyond what RS(255,223) can correct, so CRF~28 is the breaking point predicted by the prototype study. At CRF~35 the raw BER is 0.50, which is the same as guessing: the information is gone.
+
+Frame loss is harmless up to 20\,\%, because each chunk is stored in 8 frames and the decoder assigns the surviving frames by header, schedule or correlation. MJPEG at quality~5 hardly affected the bits, because MJPEG codes every frame as an intra (I) frame and keeps the luma at full resolution. Flipped bytes are the most surprising result. FFV1 is fragile to byte damage: one flipped byte corrupts the rest of its slice of the frame, so 100 flipped bytes already damage 20\,\% of the bits. The copies in other frames still repaired them, but 1,000 flips damaged almost every frame, leaving only 12 frames usable.
+
+\subsection{Test c: Incorrect Key}
+\emph{Method.} A message was hidden at the Robust level and decrypted seven times: with the correct password (control), a wrong password, a near-miss password (one character changed), an empty password, a container with one flipped bit in the nonce (header), a container with one flipped bit in the ciphertext, and a video without any hidden message. Each case ran three times. The test passes if every failure shows only the generic message, no text is returned, and the failing cases (except ``no hidden message'') take similar time, within a factor of 1.5.
+
+\emph{Result.} All six failure cases produced exactly ``Wrong password or corrupted data.'' and no output (Table~\ref{tab:c}). The near-miss password failed just like a completely wrong one: Argon2id maps passwords that differ in one character to unrelated keys. The flipped nonce bit failed although the nonce itself is not encrypted, because the header is authenticated as associated data. The response times of the password and tampering cases lie between 2.8 and 4.2~s (Fig.~\ref{fig:c}), within a factor of 1.47, because every case runs the same extraction and the same Argon2id derivation before the tag check fails. The video without a message answers faster (1.1~s), because there are no valid frame headers and therefore nothing to combine. It is reported but excluded from the timing criterion: since the embedding layout is not keyed, anyone with the software can find out whether a video carries a message anyway.
+
+\begin{table}[!t]
+\centering
+\caption{Test c: Incorrect Key and Tampering (3 Runs Each)}\label{tab:c}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Case & Output & Time (s) \\
+\midrule
+Correct password (control) & original text & $3.03 \pm 0.28$ \\
+Wrong password & generic error & $2.84 \pm 0.02$ \\
+Near-miss (1 character off) & generic error & $3.03 \pm 0.14$ \\
+Empty password & generic error & $4.16 \pm 0.28$ \\
+Tampered header (1 nonce bit) & generic error & $3.27 \pm 0.31$ \\
+Tampered ciphertext (1 bit) & generic error & $3.57 \pm 0.08$ \\
+No hidden message & generic error & $1.06 \pm 0.02$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_c_response_time.png}
+\caption{Test c: response time per case (mean $\pm$ standard deviation over three runs). The control case with the correct password is green.}
+\label{fig:c}
+\end{figure}
+
+\subsection{Test d: Performance}
+\emph{Method.} The two ciphers were timed on their own, without embedding, on random payloads from 1~KB to 10~MB. Each measurement was averaged over five runs; fast operations were repeated until one run lasted at least 50~ms, because the CPU-time counter has a resolution of about 10~ms. The test recorded wall-clock time, throughput, CPU time and peak memory. Argon2id was timed separately, because it costs the same for every payload size and would otherwise hide the difference between the ciphers.
+
+\emph{Result.} Fig.~\ref{fig:d} and Table~\ref{tab:d} show the results. For small payloads the two ciphers perform the same: at 1~KB both encrypt at about 300~MB/s, because the fixed cost of each call (setting up the cipher and the Python--C boundary) dominates the few microseconds of actual work. As the payload grows, AES-256-GCM pulls ahead: from 100~KB upwards it is about twice as fast as ChaCha20-Poly1305, reaching 3,834~MB/s against 1,896~MB/s at 10~MB. The reason is the hardware: the test machine has AES-NI and carry-less multiplication instructions, which accelerate both AES and GHASH, while ChaCha20-Poly1305 runs in general-purpose instructions. On a processor without AES acceleration, such as many low-cost ARM devices, the order is expected to reverse~\cite{rfc8439}. Decryption is as fast as encryption for both ciphers. Peak memory equals the payload size in both cases (10.5~MB for 10~MB), because both produce ciphertext of the same length as the plaintext.
+
+Argon2id takes 110~ms of wall-clock time and 207~ms of CPU time per message (Argon2id uses four parallel lanes, so several CPU cores work at once). This is deliberate: it is what makes password guessing expensive. Even so, both ciphers are negligible in the complete system: encrypting a 1~KB message takes 3~$\mu$s, while embedding it takes seconds (test~e).
+
+\begin{table}[!t]
+\centering
+\caption{Test d: Encryption Time and Throughput (Mean of 5 Runs)}\label{tab:d}
+\begin{tabular}{@{}l*{4}{>{\raggedleft\arraybackslash}p{1.25cm}}@{}}
+\toprule
+ & \multicolumn{2}{c}{AES-256-GCM} & \multicolumn{2}{c}{ChaCha20-Poly1305} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Payload & Time (ms) & MB/s & Time (ms) & MB/s \\
+\midrule
+1 KB   & 0.003 & 301   & 0.003 & 293   \\
+10 KB  & 0.006 & 1,795 & 0.008 & 1,236 \\
+100 KB & 0.025 & 4,072 & 0.049 & 2,078 \\
+1 MB   & 0.247 & 4,244 & 0.507 & 2,067 \\
+10 MB  & 2.735 & 3,834 & 5.530 & 1,896 \\
+\bottomrule
+\end{tabular}
+
+\vspace{3pt}
+{\footnotesize Argon2id (64 MiB, 3 passes): 109.9 ms wall-clock, 206.7 ms CPU.}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_d_throughput.png}
+\caption{Test d: throughput of the two ciphers against payload size (solid: encryption, dashed: decryption). The curves start together at 1~KB and separate as the payload grows.}
+\label{fig:d}
+\end{figure}
+
+\subsection{Test e: Visual Quality}
+\emph{Method.} A 500-byte message was hidden at the Robust level with the default $\Dq = 26$. Every modified frame was compared with the corresponding original frame by PSNR and SSIM, and the hidden bits were read back from the saved stego file to measure the extraction BER. The encryption time (Argon2id and AEAD) and the embedding time (error correction, DCT-QIM and video input/output) were measured separately.
+
+\emph{Result.} The message modified 96 of the 250 frames. The mean PSNR was 42.7~dB (minimum 42.5~dB) and the mean SSIM 0.972 (minimum 0.971), both above the targets on every single frame (Fig.~\ref{fig:e}). The PSNR agrees with the theoretical value of 42.7~dB from the $\Dq^2/192$ error model. The quality is almost constant across frames, because every block of a modified frame carries a bit, so the distortion depends only on $\Dq$, not on the content. The extraction BER from the saved FFV1 file was exactly 0, which confirms that the YUV 4:4:4 output does not damage the hidden bits.
+
+Fig.~\ref{fig:example} shows what the change looks like. The original and stego frames cannot be told apart at normal size. The largest pixel change in this frame is 7 brightness levels out of 255, and the average change is 1.8 levels. At 4$\times$ zoom, a faint checkerboard texture, the $(3,3)$ basis pattern, is visible in flat dark areas; textured areas hide it.
+
+The time split confirms why the two are measured separately: encryption took 0.12~s, almost all of it Argon2id, while embedding took 14.2~s (Fig.~\ref{fig:etime} in Appendix~\ref{app:extra}). The test's embedding time includes per-frame quality measurements; without them, the user interface hid a short message in the same clip (24 modified frames) in 2.8~s, with 0.20~s for encryption (Fig.~\ref{fig:ui}).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_e_per_frame.png}
+\caption{Test e: PSNR and SSIM of each of the 96 modified frames, with the targets as dashed lines.}
+\label{fig:e}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_example_frame.png}
+\caption{Example: (a) a frame of the sample clip, (b) the same frame carrying hidden data (Robust level, $\Dq=26$; PSNR 42.3~dB, SSIM 0.971), (c) a 4$\times$ enlargement of the stego frame, where a faint texture appears in the flat dark area.}
+\label{fig:example}
+\end{figure}
+
+\subsection{Test f: Capacity}
+\emph{Method.} The test filled 10, 25, 50, 75 and 100\,\% of the Robust capacity of the clip with $\Dq$ = 16, 26, 32 and 40, and measured PSNR and SSIM in two ways: over the modified frames only, and over the whole video, where the unmodified frames count as perfect. It reports the largest payload that still meets both targets on every modified frame.
+
+\emph{Result.} The 10-second clip holds 1,338 container bytes at the Robust level, which is 1,284 bytes of compressed text. Every combination decoded correctly. Table~\ref{tab:f} and Fig.~\ref{fig:f} show two different behaviours:
+\begin{itemize}
+\item The quality \emph{of each modified frame} depends only on $\Dq$ and stays the same at every payload size: about 42.7~dB and 0.97 at $\Dq = 26$.
+\item The quality \emph{of the whole video} falls as the payload grows, because a larger payload modifies more frames: at $\Dq = 26$ the whole-video PSNR drops from 49.4~dB at 10\,\% fill (32 modified frames) to 42.3~dB at 100\,\% (248 frames), and the SSIM from 0.996 to 0.967.
+\end{itemize}
+So, as the payload increases, PSNR and SSIM decrease, but they decrease towards the per-frame value set by $\Dq$, never below it. $\Dq$ = 16, 26 and 32 meet both targets at every fill level, $\Dq = 32$ with only a small margin (SSIM 0.953). $\Dq = 40$ fails the SSIM target on every modified frame (0.93--0.94) and the PSNR target (39.0~dB) as well. Table~\ref{tab:capfull} compares the four step sizes at full capacity. The capacity is therefore limited by the length of the video and the robustness level, not by quality, as long as $\Dq \le 32$.
+
+\begin{table}[!t]
+\centering
+\caption{Test f: Quality vs.\ Payload ($\Dq = 26$, Robust Level)}\label{tab:f}
+\begin{tabular}{@{}rrrcccc@{}}
+\toprule
+ & & & \multicolumn{2}{c}{Modified frames} & \multicolumn{2}{c}{Whole video} \\
+Fill & Bytes & Frames & PSNR & SSIM & PSNR & SSIM \\
+\midrule
+10\,\% & 133 & 32 & 42.70 & 0.970 & 49.37 & 0.996 \\
+25\,\% & 334 & 64 & 42.68 & 0.970 & 47.32 & 0.992 \\
+50\,\% & 669 & 128 & 42.67 & 0.969 & 44.89 & 0.984 \\
+75\,\% & 1,003 & 192 & 42.67 & 0.968 & 43.34 & 0.975 \\
+100\,\% & 1,338 & 248 & 42.65 & 0.967 & 42.31 & 0.967 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!t]
+\centering
+\caption{Test f: Quality at Full Capacity (1,338 Bytes, 248 Modified Frames)}\label{tab:capfull}
+\begin{tabular}{@{}rccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Modified frames} & \multicolumn{2}{c}{Whole video} & Meets \\
+$\Dq$ & PSNR & SSIM & PSNR & SSIM & targets \\
+\midrule
+16 & 46.68 & 0.985 & 45.82 & 0.985 & yes \\
+26 & 42.65 & 0.967 & 42.31 & 0.967 & yes \\
+32 & 40.94 & 0.953 & 40.72 & 0.954 & yes \\
+40 & 38.98 & 0.931 & 38.86 & 0.932 & no \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_f_capacity.png}
+\caption{Test f: whole-video PSNR and SSIM against the hidden payload for four step sizes. Quality falls as the payload modifies more frames; the dashed lines are the per-frame targets.}
+\label{fig:f}
+\end{figure}
+
+\subsection{Test g: Histogram Analysis}
+\emph{Method.} A message filling the Robust capacity was hidden, and the histograms of the Y channel and of the B, G and R channels of the 216 modified frames were compared with those of the original frames using the chi-square distance, the KL divergence and the histogram intersection (1 means identical). As a yardstick for ``statistically suspicious'', the same distances were computed between the original and a mild H.264 re-encode of it at CRF~18, a change nobody would consider suspicious. The test also measured the \emph{roughness} of each histogram, the mean absolute difference between each bin and the average of its two neighbours, divided by the mean bin height. A smooth histogram has a low roughness; a regular pattern of spikes and dips gives a high one.
+
+\emph{Result.} The overlay plots in Fig.~\ref{fig:g} show that the overall shape of every histogram is preserved: the intersection is 0.94--0.96 for the colour channels and 0.87 for Y (Table~\ref{tab:g}). The distances are, however, larger than those of the re-encoding baseline, and the Y histogram shows why. The sample clip was decoded from H.264, which stores luma in the range 16--235 and stretches it to 0--255 on decoding. This leaves a regular \emph{comb} of empty and overfull bins in the original Y histogram (roughness 0.25). Embedding adds small, varied changes to every block and fills in the comb (roughness 0.12). The histograms look alike, but a histogram-based steganalysis tool could notice the missing comb. The test therefore reports its numbers without a pass/fail verdict. If the stego video is itself re-encoded to H.264, the comb returns.
+
+\begin{table}[!t]
+\centering
+\caption{Test g: Histogram Distances, Original vs.\ Stego (Baseline: Original vs.\ H.264 CRF 18)}\label{tab:g}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{Stego} & Baseline & Roughness \\
+Ch. & $\chi^2$ & KL & Inters. & Inters. & orig.\,/\,stego \\
+\midrule
+Y & 0.0427 & 0.1162 & 0.875 & 0.995 & 0.250\,/\,0.116 \\
+B & 0.0084 & 0.0244 & 0.938 & 0.993 & 0.124\,/\,0.129 \\
+G & 0.0038 & 0.0110 & 0.956 & 0.994 & 0.058\,/\,0.095 \\
+R & 0.0041 & 0.0119 & 0.957 & 0.994 & 0.086\,/\,0.094 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_g_histograms.png}
+\caption{Test g: histograms of the original (grey) and stego (blue) frames. The comb in the original Y histogram comes from the H.264 source; embedding smooths it.}
+\label{fig:g}
+\end{figure}
+
+%% ===================================================================
+\section{Discussion}\label{sec:discussion}
+%% ===================================================================
+
+\subsection{Meeting the Objectives}
+All five objectives were met. The cryptographic layer detected every wrong key and every modification in test~c and never leaked partial text. The hiding layer recovered the message after H.264 re-encoding at CRF 18 and 23, the two settings that matter most in practice. The visual quality stayed above 40~dB PSNR and 0.95 SSIM on every modified frame. The user interface works as designed (Appendix~\ref{app:ui}), and all seven scenarios ran successfully.
+
+\subsection{Where the Robustness Comes From}
+Test~b shows that the robustness comes from three layers working together, and that each one solves a different problem. The QIM step size turns a fragile LSB into a margin of $\pm\Dq/2$ that survives mild changes such as the YUV conversion and MJPEG. Repetition with soft combining turns a raw error rate of 23\,\% into zero, as long as the copies fail independently, which is why each copy uses a different block order and why the chunk order is shuffled per round. Reed-Solomon coding then removes the few remaining errors and makes the result exact, which the AEAD tag requires. Without the error-correction layer, even CRF~18 would be fatal, since one wrong bit in 7 would reach the tag check.
+
+\subsection{Trade-Offs}
+The design makes three explicit trade-offs:
+\begin{itemize}
+\item \emph{Capacity versus robustness.} The Robust level needs 64 copies of each bit and holds about 93 times less than the Standard level. A 10-second clip holds about 1.3~KB of text: enough for messages and keys, but not for documents.
+\item \emph{Quality versus robustness.} A larger $\Dq$ survives compression better but is more visible. $\Dq = 26$ keeps a comfortable margin on both quality targets; test~f shows that $\Dq = 32$ is also acceptable on this content.
+\item \emph{Speed versus security.} Argon2id deliberately spends about 0.1~s and 64~MiB per attempt. For one legitimate user this is unnoticeable next to the seconds spent on embedding, but it multiplies the cost of every guess an attacker makes.
+\end{itemize}
+
+\subsection{Security Considerations}
+The confidentiality and integrity of the message rest on standard primitives used correctly: a fresh random salt and nonce per message, a memory-hard KDF, AEAD with the header as associated data, and a uniform error message. The weak point is the password itself: a short or common password can still be guessed offline by anyone who has the video. The steganographic layer offers weaker guarantees. The block layout and dither are derived from a public seed, so the software can detect whether a video carries a message, and test~g shows a statistical trace in the luma histogram. The system therefore hides the message from casual observers, not from a determined analyst with this software. Since the message is encrypted, such an analyst learns that a message exists but not what it says.
+
+\subsection{Comparison with the Original Plan}
+Several parts of the original plan changed during development (Section~\ref{sec:evolution}): LSB embedding was replaced with DCT-QIM, the embedding moved from high to mid frequencies, the repetition was doubled from 32 to 64 copies, and the output changed from RGB to YUV 4:4:4. In addition, the quality target was relaxed from SSIM $\ge 0.98$ to $\ge 0.95$ after the prototype showed that $\Dq = 16$, which met the stricter target, needed about four times more copies at CRF~23. The target compression range was likewise narrowed from CRF~18--28 to CRF~18--23, with CRF~28 reported as the breaking point.
+
+%% ===================================================================
+\section{Conclusions and Future Work}\label{sec:conclusion}
+%% ===================================================================
+
+This project built a working system that hides a password-encrypted text message in a video and recovers it after the video has been re-encoded with H.264 at CRF~23. It combines AES-256-GCM or ChaCha20-Poly1305 with Argon2id key derivation for the cryptographic layer, and dithered quantization index modulation of a mid-frequency DCT coefficient, Reed-Solomon coding, 64-fold repetition and soft combining for the hiding layer. Every modified frame stays above 42~dB PSNR and 0.97 SSIM. All seven test scenarios met their criteria or, where no criterion applies, produced the expected comparison.
+
+The main lessons were practical. Pixel LSB embedding cannot survive even the rounding to 8-bit pixels. High-frequency embedding is the first thing a video codec removes. Error rates after compression are far higher than expected, so error correction must be designed together with the hiding method, not added afterwards. Combining many weak copies is much more effective than making a single copy strong.
+
+The following problems remain unsolved and are recommended as future work:
+\begin{enumerate}
+\item \emph{Keyed layout.} Deriving the block order and dither from the password (for example, from a separate Argon2id output) would hide the \emph{presence} of a message from anyone without the password and remove the timing difference of the no-message case.
+\item \emph{Stronger compression.} Surviving CRF~28 and above would require adaptive step sizes (larger in textured blocks, where they are less visible), embedding into the codec's own coefficients, or more efficient channel codes such as LDPC or turbo codes instead of plain repetition.
+\item \emph{Geometric and temporal changes.} Resizing, cropping and frame-rate conversion destroy the block grid and the schedule. A synchronisation pattern or features invariant to these changes would be needed.
+\item \emph{Histogram trace.} Embedding that preserves the luma comb of an H.264 source, or that re-encodes the output so the comb returns, would remove the statistical trace found in test~g.
+\item \emph{Capacity.} Using several coefficients per block in textured regions would raise the Robust capacity at the same visual quality.
+\item \emph{Smaller output files.} The lossless FFV1 output is large (46~MB for a 1.2~MB, 10-second input). For the Robust level, a high-quality H.264 output at CRF~18 would be a practical option, since the message survives it.
+\end{enumerate}
+
+%% ===================================================================
+\begin{thebibliography}{99}
+\renewcommand{\note}[1]{\par\vspace{1pt}\textit{\footnotesize #1}}
+%% ===================================================================
+
+\bibitem{cox2008}
+I.~J. Cox, M.~L. Miller, J.~A. Bloom, J. Fridrich, and T. Kalker, \emph{Digital Watermarking and Steganography}, 2nd~ed. Burlington, MA, USA: Morgan Kaufmann, 2008.
+\note{Textbook covering embedding in transform domains, QIM, robustness to compression and steganalysis; the main background source for Section~\ref{sec:background}.}
+
+\bibitem{wiegand2003}
+T. Wiegand, G.~J. Sullivan, G. Bj{\o}ntegaard, and A. Luthra, ``Overview of the H.264/AVC video coding standard,'' \emph{IEEE Trans. Circuits Syst. Video Technol.}, vol.~13, no.~7, pp.~560--576, Jul.\ 2003.
+\note{Describes the prediction, transform and quantization steps of H.264 that damage hidden data.}
+
+\bibitem{nist80038d}
+M. Dworkin, ``Recommendation for block cipher modes of operation: Galois/Counter Mode (GCM) and GMAC,'' NIST Special Publication 800-38D, Nov.\ 2007.
+\note{The GCM specification, including the 96-bit nonce and the requirement that a nonce never repeats under one key.}
+
+\bibitem{rfc8439}
+Y. Nir and A. Langley, ``ChaCha20 and Poly1305 for IETF protocols,'' RFC 8439, Internet Engineering Task Force, Jun.\ 2018.
+\note{The ChaCha20-Poly1305 AEAD construction used in this project; it also notes its advantage on processors without AES hardware.}
+
+\bibitem{rfc9106}
+A. Biryukov, D. Dinu, D. Khovratovich, and S. Josefsson, ``Argon2 memory-hard function for password hashing and proof-of-work applications,'' RFC 9106, Internet Engineering Task Force, Sep.\ 2021.
+\note{The Argon2 standard; recommends the Argon2id variant used here.}
+
+\bibitem{ahmed1974}
+N. Ahmed, T. Natarajan, and K.~R. Rao, ``Discrete cosine transform,'' \emph{IEEE Trans. Comput.}, vol.~C-23, no.~1, pp.~90--93, Jan.\ 1974.
+\note{Introduces the DCT, the transform behind JPEG, H.264 and the embedding in this project.}
+
+\bibitem{chen2001}
+B. Chen and G.~W. Wornell, ``Quantization index modulation: A class of provably good methods for digital watermarking and information embedding,'' \emph{IEEE Trans. Inf. Theory}, vol.~47, no.~4, pp.~1423--1443, May 2001.
+\note{Introduces QIM and dither modulation, the embedding method used in this project, and shows their advantage over spread spectrum.}
+
+\bibitem{reed1960}
+I.~S. Reed and G. Solomon, ``Polynomial codes over certain finite fields,'' \emph{J. Soc. Ind. Appl. Math.}, vol.~8, no.~2, pp.~300--304, Jun.\ 1960.
+\note{The original Reed-Solomon paper.}
+
+\bibitem{wang2004}
+Z. Wang, A.~C. Bovik, H.~R. Sheikh, and E.~P. Simoncelli, ``Image quality assessment: From error visibility to structural similarity,'' \emph{IEEE Trans. Image Process.}, vol.~13, no.~4, pp.~600--612, Apr.\ 2004.
+\note{Defines SSIM, one of the two quality metrics in tests e and f.}
+
+\bibitem{westfeld2000}
+A. Westfeld and A. Pfitzmann, ``Attacks on steganographic systems,'' in \emph{Information Hiding: 3rd Int.\ Workshop}, LNCS vol.~1768. Berlin, Germany: Springer, 2000, pp.~61--76.
+\note{The chi-square attack on LSB embedding; the basis of histogram-based steganalysis (test~g).}
+
+\bibitem{rfc9043}
+M. Niedermayer, D. Rice, and J. Martinez, ``FFV1 video coding format versions 0, 1, and 3,'' RFC 9043, Internet Engineering Task Force, Aug.\ 2021.
+\note{The lossless video codec used for the stego output.}
+
+\bibitem{pyca}
+Python Cryptographic Authority, ``cryptography,'' 2024. [Online]. Available: \url{https://cryptography.io}
+\note{The library providing both AEAD ciphers.}
+
+\bibitem{ffmpeg}
+FFmpeg Developers, ``FFmpeg,'' 2024. [Online]. Available: \url{https://ffmpeg.org}
+\note{Used for reading and writing video, muxing audio and re-encoding in the tests.}
+
+\end{thebibliography}
+
+%% ===================================================================
+\appendices
+\raggedbottom
+%% ===================================================================
+
+\section{User Interface}\label{app:ui}
+Fig.~\ref{fig:ui} shows the Encrypt tab after a message was hidden in the sample clip, and Fig.~\ref{fig:uidec} the Decrypt tab with the correct and a wrong password. The capacity notice under the video tells the user how much text fits before they type it. After encryption, the tab reports the time spent on encryption and on embedding separately, the PSNR of the modified frames and how many frames were changed.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\columnwidth]{ui_encrypt.png}
+\caption{Encrypt tab: cipher and robustness level, the uploaded video with its capacity, the message and password, and the result summary with the download button.}
+\label{fig:ui}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\columnwidth]{ui_decrypt.png}\\[4pt]
+\includegraphics[width=0.85\columnwidth]{ui_decrypt_wrong.png}
+\caption{Decrypt tab. Top: the correct password recovers the message. Bottom: a wrong password gives only the generic error.}
+\label{fig:uidec}
+\end{figure}
+
+\section{Unit Test Run}\label{app:pytest}
+The full unit test suite runs with the single command \texttt{pytest}. The printout below is from the final version of the code; it includes short versions of all seven scenarios on 3-second sample clips.
+
+\begin{lstlisting}
+$ pytest -q
+.................................... [ 42%]
+.................................... [ 84%]
+...........                          [100%]
+171 passed in 107.36s (0:01:47)
+\end{lstlisting}
+
+Table~\ref{tab:unittests} lists the test files and what they check.
+
+\begin{table}[H]
+\centering
+\caption{Unit Test Files}\label{tab:unittests}
+\footnotesize
+\begin{tabular}{@{}lp{5.0cm}@{}}
+\toprule
+File & What it checks \\
+\midrule
+\texttt{test\_keygen} & key size, Argon2id parameters, fresh salt and nonce \\
+\texttt{test\_ciphers} & round trip, no padding, any change fails \\
+\texttt{test\_container} & header layout, 54-byte overhead, tampering, swapped algorithm, truncated input \\
+\texttt{test\_dct\_qim} & DCT matches OpenCV, capacity, round trip, quality matches theory \\
+\texttt{test\_ecc} & clipping errors, CRF 23-level noise, dropped and reordered frames, lost chunks \\
+\texttt{test\_video\_io} & FFV1 YUV 4:4:4 output, audio kept, bits survive the file \\
+\texttt{test\_pipeline} & encode/decode, generic errors, similar failure times, custom $\Dq$, H.264 CRF 23 \\
+\texttt{test\_quality} & PSNR, SSIM, BER \\
+\texttt{test\_metrics} & histogram distances, timing \\
+\texttt{test\_scenarios} & all seven scenarios on short clips \\
+\texttt{test\_app} & the three tabs render and ask for missing input \\
+\texttt{test\_skeleton} & modules import, ffmpeg is available \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Additional Results}\label{app:extra}
+Fig.~\ref{fig:etime} shows the time split from test~e.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{fig_e_timing.png}
+\caption{Test e: time spent on encryption (Argon2id and AEAD) compared with embedding (error correction, DCT-QIM and video input/output, including per-frame quality measurements).}
+\label{fig:etime}
+\end{figure}
+
+\section{Running the Software}\label{app:setup}
+The software requires Python~3.11 or newer; ffmpeg is installed automatically with the Python packages. From the project folder:
+
+\smallskip\noindent\begin{minipage}{\columnwidth}
+\begin{lstlisting}
+python -m venv .venv
+.venv\Scripts\activate          (Windows)
+source .venv/bin/activate       (macOS, Linux)
+pip install -r requirements.txt
+streamlit run app.py
+\end{lstlisting}
+\end{minipage}
+The application then opens in the web browser. The test scenarios save their CSV tables and PNG charts in the \texttt{results} folder.
+
+\end{document}

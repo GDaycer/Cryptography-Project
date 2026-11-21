@@ -1,21 +1,25 @@
+# Exact versions that passed the full test suite on a fresh install (Python 3.11).
+# Pinned so every new install gets the same libraries; update them together and re-run pytest.
+
 # UI
-streamlit>=1.50
+streamlit==1.67.0
 
 # Cryptography
-cryptography>=43.0
-argon2-cffi>=23.1
+cryptography==50.0.2
+argon2-cffi==25.1.0
 
 # Video, DCT and error correction
-numpy>=1.26
-opencv-python-headless>=4.10
-imageio-ffmpeg>=0.5
-reedsolo>=1.7
+numpy==2.4.6
+opencv-python-headless==5.1.0.95
+imageio-ffmpeg==0.8.1
+reedsolo==1.7.0
 
 # Metrics and results
-scikit-image>=0.24
-psutil>=6.0
-pandas>=2.2
-matplotlib>=3.9  # charts: shown in the app and exported as PNG
+scikit-image==0.26.0
+psutil==7.2.2
+pandas==3.1.1
+matplotlib==3.11.2  # charts: shown in the app and exported as PNG
+scipy==1.17.1  # NIST SP 800-22 tests (third_party/nist80022)
 
 # Tests
-pytest>=8.3
+pytest==9.2.0
