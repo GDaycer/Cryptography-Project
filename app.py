@@ -12,7 +12,7 @@ from core import pipeline
 from crypto.ciphers import Algorithm
 from crypto.errors import GENERIC_MESSAGE, DecryptionError
 from scenarios import (a_accuracy, b_degradation, c_incorrect_key, d_performance, e_visual_quality,
-                       f_capacity, g_histogram, samples)  # fmt: skip
+                       f_capacity, g_histogram, h_key_randomness, samples)  # fmt: skip
 from scenarios.base import ScenarioResult
 from stego import dct_qim
 
@@ -241,7 +241,7 @@ def run_test(key: str, runner) -> None:  # noqa: ANN001
 
 
 def tests_tab() -> None:
-    """Tab 3: the seven test scenarios, with results exported as CSV and PNG."""
+    """Tab 3: the eight test scenarios, with results exported as CSV and PNG."""
     videos = test_videos()
     if videos is None:
         return
@@ -307,6 +307,15 @@ def tests_tab() -> None:
         level = level_choice("g_level")
         fill = st.slider("Payload fill", 0.1, 1.0, 1.0, 0.05, key="g_fill")
         run_test("g", lambda prog: g_histogram.run(video, level, fill, progress=prog))
+
+    with st.expander("h. Generated keys: NIST SP 800-22 randomness tests"):
+        st.caption("Argon2id keys from one password with fresh random salts, as encryption makes them, "
+                   "checked with NIST's 15 statistical tests.")  # fmt: skip
+        keys = st.slider("Keys to generate", 100, 4_000, h_key_randomness.KEYS, 100, key="h_keys",
+                         help=f"Each key is 256 bits and takes about 0.05 s. Four tests need 1,000,000 bits "
+                              f"({h_key_randomness.FULL_KEYS:,} keys); with fewer they are skipped.")  # fmt: skip
+        st.caption(f"{keys * 256:,} bits")
+        run_test("h", lambda prog: h_key_randomness.run(keys, progress=prog))
 
 
 st.set_page_config(page_title="Secure Video Share", layout="centered")

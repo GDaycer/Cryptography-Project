@@ -1,4 +1,4 @@
-"""Tests for the scenarios package: each test a-g runs on a short sample and exports its results."""
+"""Tests for the scenarios package: each test a-h runs on a short sample and exports its results."""
 
 from pathlib import Path
 
@@ -6,7 +6,7 @@ import pytest
 
 from core import pipeline
 from scenarios import (a_accuracy, b_degradation, c_incorrect_key, d_performance, e_visual_quality,
-                       f_capacity, g_histogram, samples)  # fmt: skip
+                       f_capacity, g_histogram, h_key_randomness, samples)  # fmt: skip
 from scenarios.base import ScenarioResult
 from stego import video_io
 
@@ -95,3 +95,19 @@ def test_g_histogram(clips: dict[str, Path], tmp_path: Path) -> None:
     assert result.passed is None  # informational: no pass/fail verdict
     assert (result.table["intersection"] > 0.8).all()
     check_export(result, tmp_path)
+
+
+def test_h_key_randomness(tmp_path: Path) -> None:
+    result = h_key_randomness.run(keys=200)  # 51,200 bits
+    summary = result.extra_tables["summary"].iloc[0]
+    assert summary["bits"] == 51_200 and summary["distinct_keys"] == 200
+    assert result.passed, result.table[result.table["result"] == "fail"]
+    skipped = set(result.table.loc[result.table["result"] == "skipped", "test"])
+    assert "Maurer's universal statistical" in skipped and "Frequency (monobit)" not in skipped
+    check_export(result, tmp_path)
+
+
+def test_h_flags_keys_that_are_not_random(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(h_key_randomness, "generate_keys", lambda count, **_: [bytes(range(32))] * count)
+    result = h_key_randomness.run(keys=200)
+    assert result.passed is False and (result.table["result"] == "fail").sum() >= 3

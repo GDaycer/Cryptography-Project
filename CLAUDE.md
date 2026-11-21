@@ -27,8 +27,9 @@ app.py              Streamlit: Encrypt, Decrypt, Tests tabs
 core/pipeline.py    encode(video, text, pw, alg) / decode(video, pw) — the only entry points UI and tests use
 crypto/             keygen.py, ciphers.py, container.py
 stego/              dct_qim.py, ecc.py, video_io.py
-scenarios/          one module per test a–g + samples.py (synthetic MP4/MKV/AVI clips, fixed seed)
-metrics/            quality.py (PSNR, SSIM, BER), histogram.py, perf.py
+scenarios/          one module per test a–h + samples.py (synthetic MP4/MKV/AVI clips, fixed seed)
+metrics/            quality.py (PSNR, SSIM, BER), histogram.py, perf.py, nist_sp800_22.py
+third_party/        nist80022: NIST SP 800-22 tests (MIT), two bugs fixed; see its PATCHES.md
 tests/              pytest unit tests
 results/            CSV + PNG outputs (gitignored)
 ```
@@ -57,3 +58,4 @@ pytest
 4. `stego/ecc.py`, `stego/video_io.py`, `core/pipeline.py`. **Done:** see `docs/step4_notes.md`.
 5. Tabs 1 and 2. **Done** (`.streamlit/config.toml` raises the upload limit for large FFV1 files).
 6. Test scenarios a–g and Tab 3. **Done:** results and findings in `docs/step6_results.md`.
+7. Test h (generated keys): NIST SP 800-22 on Argon2id keys, engine checked against NIST STS 2.1.2 in `tests/test_nist_sp800_22.py`. **In progress:** uniqueness and unpredictability parts still to come.

@@ -26,7 +26,7 @@ def test_app_renders_three_tabs() -> None:
     assert [r.label for r in app.radio][:2] == ["Cipher", "Robustness"]
     assert app.radio[0].options == ["AES-256-GCM", "ChaCha20-Poly1305"]
     assert "Video source" in [r.label for r in app.radio]
-    assert len([b for b in app.button if b.label == "Run"]) == 7  # tests a-g
+    assert len([b for b in app.button if b.label == "Run"]) == 8  # tests a-h
 
 
 def test_encrypt_without_inputs_asks_for_them() -> None:
