@@ -14,9 +14,12 @@ would show up here.
   one bit stream (metrics/nist_sp800_22.py). Tests that need more bits than
   the stream has are skipped, as NIST says.
 
-Every check gives a p-value and passes at NIST's level, p ≥ 0.01. For the
-many SP 800-22 statistics, truly random data fails about 1 in 100 by chance,
-so that part passes when no more fail than chance explains at 99 %.
+Each p-value is judged at NIST's level, p ≥ 0.01. Truly random keys put
+about 1 p-value in 100 below that by chance, so, as in NIST's own method,
+the whole set is judged: the test passes when no more p-values fall below
+0.01 than chance explains at 99 %, and none falls below 0.0001. Such a
+forgiven p-value is shown as "pass (chance)". A real weakness gives p-values
+near 0, usually on several checks at once.
 """
 
 import math
@@ -32,11 +35,13 @@ from crypto.keygen import KEY_SIZE, derive_key, new_salt
 from metrics import key_tests
 from metrics import nist_sp800_22 as nist
 from scenarios.a_accuracy import PASSWORD
-from scenarios.base import (CRITICAL, GOOD, INK_MUTED, SERIES, Progress, ScenarioResult, figure, ignore_progress,
+from scenarios.base import (CRITICAL, GOOD, INK_MUTED, SERIES, WARNING, Progress, ScenarioResult, figure, ignore_progress,
                             target_line, title)  # fmt: skip
 
 KEYS = 1_600  # 409,600 bits: enough for 11 of the 15 tests in about a minute
 FULL_KEYS = math.ceil(1_000_000 / (8 * KEY_SIZE))  # 3,907 keys: 1,000,000 bits, all 15 tests
+STRICT_ALPHA = 0.0001  # a p-value this small is never put down to chance
+CHANCE = "pass (chance)"  # result of a p-value in [STRICT_ALPHA, ALPHA) that chance explains
 KEYGEN_SHARE, AVALANCHE_SHARE = 0.75, 0.15  # progress bar shares; the NIST tests get the rest
 
 
@@ -88,35 +93,54 @@ def run(keys: int = KEYS, progress: Progress = ignore_progress) -> ScenarioResul
     results = nist.run_battery(bits, lambda f, s: progress(share + (1 - share) * f, f"Randomness: NIST {s}"))
     tests_s = time.perf_counter() - start
 
+    # One rule for every p-value of the test: below ALPHA counts against the keys, but random keys put
+    # about 1 in 100 there by chance, so a few are forgiven (as many as chance explains at 99 %).
+    # Below STRICT_ALPHA is never chance: one such p-value fails the test.
+    ran = [r for r in results if r.p_value is not None]
+    p_values = [c.p_value for c in unique_checks + unpredictable_checks if c.p_value is not None]
+    p_values += [r.p_value for r in ran]
+    below = sum(p < nist.ALPHA for p in p_values)
+    hard = sum(p < STRICT_ALPHA for p in p_values)
+    allowed = nist.allowed_failures(len(p_values))
+    chance_ok = hard == 0 and below <= allowed
+
+    def outcome(p: float | None, ok: bool | None = None) -> str:
+        if p is None:
+            return "pass" if ok else "fail"
+        if p >= nist.ALPHA:
+            return "pass"
+        return CHANCE if p >= STRICT_ALPHA and chance_ok else "fail"
+
     nist_table = pd.DataFrame([{"test": r.test, "section": r.section, "statistic": r.statistic or "—",
                                 "p_value": None if r.p_value is None else round(r.p_value, 6),
-                                "result": {True: "pass", False: "fail", None: "skipped"}[r.passed],
+                                "result": "skipped" if r.p_value is None else outcome(r.p_value),
                                 "note": r.note or "—"} for r in results])  # fmt: skip
-    ran = [r for r in results if r.p_value is not None]
-    failed = sum(not r.passed for r in ran)
-    allowed = nist.allowed_failures(len(ran))
+    nist_below = sum(r.p_value < nist.ALPHA for r in ran)
     skipped = sorted({r.test for r in results if r.p_value is None}, key=[t.name for t in nist.TESTS].index)
+    nist_results = set(nist_table.loc[nist_table["result"] != "skipped", "result"])
     random_check = key_tests.Check(
         f"NIST SP 800-22: {15 - len(skipped)} of 15 tests ran"
         + (f" ({len(skipped)} need more bits)" if skipped else ""),
-        f"{len(ran) - failed} of {len(ran)} statistics have p ≥ {nist.ALPHA}",
-        f"at most {allowed} of {len(ran)} below by chance", ok=bool(ran) and failed <= allowed)  # fmt: skip
+        f"{len(ran) - nist_below} of {len(ran)} statistics have p ≥ {nist.ALPHA}",
+        f"about 1 in 100 below {nist.ALPHA} by chance", ok=bool(ran) and "fail" not in nist_results)  # fmt: skip
 
     rows = [(prop, c) for prop, checks in (("Uniqueness", unique_checks), ("Unpredictability", unpredictable_checks),
                                            ("Randomness", [random_check])) for c in checks]  # fmt: skip
     table = pd.DataFrame([{"property": prop, "check": c.check, "measured": c.measured, "random keys give": c.expected,
                            "p_value": None if c.p_value is None else round(c.p_value, 4),
-                           "result": "pass" if c.passed else "fail"} for prop, c in rows])  # fmt: skip
-    verdicts = {prop: all(c.passed for p, c in rows if p == prop)
+                           "result": outcome(c.p_value, c.ok)} for prop, c in rows])  # fmt: skip
+    verdicts = {prop: "fail" not in set(table.loc[table["property"] == prop, "result"])
                 for prop in ("Uniqueness", "Unpredictability", "Randomness")}  # fmt: skip
     passed = all(verdicts.values())
     verdict = (f"{keys:,} keys ({len(bits):,} bits) from one password with fresh salts. "
                + ", ".join(f"{prop}: {'pass' if ok else 'FAIL'}" for prop, ok in verdicts.items())
-               + f". {len(ran) - failed} of {len(ran)} NIST statistics have p ≥ {nist.ALPHA}")  # fmt: skip
-    verdict += f"; {len(skipped)} NIST tests need more bits ({FULL_KEYS:,} keys run all 15)." if skipped else "."
+               + f". {below} of {len(p_values)} p-values below {nist.ALPHA} (chance allows up to {allowed}), "
+               + (f"none below {STRICT_ALPHA}" if hard == 0 else f"{hard} below {STRICT_ALPHA}"))  # fmt: skip
+    verdict += f". {len(skipped)} NIST tests need more bits ({FULL_KEYS:,} keys run all 15)." if skipped else "."
     summary = pd.DataFrame([{"keys": keys, "bits": len(bits), "ones_fraction": round(bits.count("1") / len(bits), 5),
                              "key_pairs_compared": int(distances.size), "near_miss_keys": len(salts) + len(passwords),
-                             "nist_statistics_run": len(ran), "nist_statistics_failed": failed,
+                             "p_values": len(p_values), "p_values_below_0.01": below, "chance_allows": allowed,
+                             "nist_statistics_run": len(ran),
                              "nist_tests_skipped": len(skipped), "keygen_s": round(keygen_s, 2),
                              "nist_tests_s": round(tests_s, 2)}])  # fmt: skip
     progress(1.0, "Done")
@@ -156,11 +180,11 @@ def _chart(table: pd.DataFrame, keys: int):  # noqa: ANN202
     labels = [t if s == "—" else f"{t}  ({s})" for t, s in zip(ran["test"], ran["statistic"])]
     fig, (ax,) = figure(1, width=9, height=max(3.0, 0.24 * len(ran) + 1.2))
     y = np.arange(len(ran))[::-1]
-    colors = [SERIES[0] if r == "pass" else CRITICAL for r in ran["result"]]
+    colors = [{"pass": SERIES[0], CHANCE: WARNING}.get(r, CRITICAL) for r in ran["result"]]
     ax.barh(y, ran["p_value"], color=colors, height=0.65)
     for yi, p, r in zip(y, ran["p_value"], ran["result"]):
         ax.annotate(f"{p:.3f}", (p, yi), xytext=(4, -3), textcoords="offset points", fontsize=7,
-                    color=GOOD if r == "pass" else CRITICAL)  # fmt: skip
+                    color={"pass": GOOD, CHANCE: INK_MUTED}.get(r, CRITICAL))  # fmt: skip
     ax.set_yticks(y, labels, fontsize=7)
     ax.set_xlim(0, 1.08)
     target_line(ax, nist.ALPHA, "", horizontal=False)

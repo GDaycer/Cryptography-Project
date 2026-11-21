@@ -1,5 +1,7 @@
 """Tests for the scenarios package: each test a-h runs on a short sample and exports its results."""
 
+import dataclasses
+import hashlib
 import random
 from pathlib import Path
 
@@ -117,3 +119,34 @@ def test_h_flags_keys_that_are_not_unique_or_random(monkeypatch: pytest.MonkeyPa
     result = h_key_randomness.run(keys=200)
     failed = set(result.table.loc[result.table["result"] == "fail", "property"])
     assert result.passed is False and failed == {"Uniqueness", "Randomness"}
+
+
+def fast_h(monkeypatch: pytest.MonkeyPatch, avalanche_p: float) -> ScenarioResult:
+    """Test h on 200 seeded random keys, SHA-256 in place of Argon2id, one avalanche p-value forced."""
+    rng = random.Random(11)
+    monkeypatch.setattr(h_key_randomness, "generate_keys", lambda count, **_: [rng.randbytes(32) for _ in range(count)])
+    monkeypatch.setattr(h_key_randomness, "derive_all",
+                        lambda pairs: [hashlib.sha256(pw.encode() + salt).digest() for pw, salt in pairs])
+    real = h_key_randomness.key_tests.avalanche
+    forced = {"n": 0}
+
+    def avalanche(name: str, base: bytes, others: list[bytes]):  # noqa: ANN202
+        check = real(name, base, others)
+        forced["n"] += 1
+        return dataclasses.replace(check, p_value=avalanche_p) if forced["n"] == 1 else check
+
+    monkeypatch.setattr(h_key_randomness.key_tests, "avalanche", avalanche)
+    return h_key_randomness.run(keys=200)
+
+
+def test_h_forgives_one_borderline_p_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = fast_h(monkeypatch, 0.005)
+    row = result.table[result.table["check"].str.startswith("One salt bit")].iloc[0]
+    assert row["result"] == "pass (chance)" and result.passed, result.table
+
+
+def test_h_never_forgives_a_tiny_p_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = fast_h(monkeypatch, 0.00005)
+    row = result.table[result.table["check"].str.startswith("One salt bit")].iloc[0]
+    assert row["result"] == "fail" and not result.passed
+    assert "Unpredictability: FAIL" in result.verdict and "1 below 0.0001" in result.verdict
