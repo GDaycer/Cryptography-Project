@@ -117,10 +117,14 @@ def run(keys: int = KEYS, progress: Progress = ignore_progress) -> ScenarioResul
                                 "note": r.note or "—"} for r in results])  # fmt: skip
     nist_below = sum(r.p_value < nist.ALPHA for r in ran)
     skipped = sorted({r.test for r in results if r.p_value is None}, key=[t.name for t in nist.TESTS].index)
+    short = {r.test for r in results if r.p_value is None and r.note.startswith("needs")}
+    why = (f"{len(short)} need more bits ({FULL_KEYS:,} keys run all 15)" if short else "") + (
+        (", " if short else "") + f"{len(skipped) - len(short)} skipped as NIST rules: the random walk returned to "
+        "zero fewer than 500 times, as in about 4 of 10 random sequences" if len(skipped) > len(short) else "")
     nist_results = set(nist_table.loc[nist_table["result"] != "skipped", "result"])
     random_check = key_tests.Check(
         f"NIST SP 800-22: {15 - len(skipped)} of 15 tests ran"
-        + (f" ({len(skipped)} need more bits)" if skipped else ""),
+        + (f" ({len(skipped)} skipped, see the NIST table)" if skipped else ""),
         f"{len(ran) - nist_below} of {len(ran)} statistics have p ≥ {nist.ALPHA}",
         f"about 1 in 100 below {nist.ALPHA} by chance", ok=bool(ran) and "fail" not in nist_results)  # fmt: skip
 
@@ -136,7 +140,7 @@ def run(keys: int = KEYS, progress: Progress = ignore_progress) -> ScenarioResul
                + ", ".join(f"{prop}: {'pass' if ok else 'FAIL'}" for prop, ok in verdicts.items())
                + f". {below} of {len(p_values)} p-values below {nist.ALPHA} (chance allows up to {allowed}), "
                + (f"none below {STRICT_ALPHA}" if hard == 0 else f"{hard} below {STRICT_ALPHA}"))  # fmt: skip
-    verdict += f". {len(skipped)} NIST tests need more bits ({FULL_KEYS:,} keys run all 15)." if skipped else "."
+    verdict += f". Of the NIST tests, {why}." if skipped else "."
     summary = pd.DataFrame([{"keys": keys, "bits": len(bits), "ones_fraction": round(bits.count("1") / len(bits), 5),
                              "key_pairs_compared": int(distances.size), "near_miss_keys": len(salts) + len(passwords),
                              "p_values": len(p_values), "p_values_below_0.01": below, "chance_allows": allowed,
