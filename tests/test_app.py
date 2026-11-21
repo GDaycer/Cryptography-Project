@@ -6,6 +6,8 @@ covered by tests/test_pipeline.py and was checked by driving the real app.
 
 from pathlib import Path
 
+import pytest
+
 from streamlit.testing.v1 import AppTest
 
 APP = str(Path(__file__).resolve().parents[1] / "app.py")
@@ -59,3 +61,26 @@ def test_custom_payload_can_be_added_in_test_a() -> None:
     assert payloads.value == ["16 B", "300 B"]  # added, and "Custom" closed
     assert "300 B" in payloads.options and payloads.options[-1] == "Custom"
     assert not [s for s in app.slider if s.key == "a_payloads_slider"]
+
+
+@pytest.mark.parametrize("key, start, minimum, raw, label, value", [
+    ("b_crfs", ["18", "23", "28", "35"], 0, 26, "26", 26),
+    ("b_drops", ["1%", "5%", "10%", "20%"], 1, 15, "15%", 0.15),
+    ("b_flips", ["10", "100", "1000"], 1, 50, "50", 50),
+    ("d_sizes", ["1 KB", "10 KB", "100 KB", "1 MB", "10 MB"], 1, 256, "256 KB", 256 * 1024),
+    ("f_deltas", ["16", "26", "32", "40"], 4, 22, "22", 22),
+    ("f_fills", ["10%", "25%", "50%", "75%", "100%"], 1, 60, "60%", 0.6),
+])  # fmt: skip
+def test_custom_value_can_be_added_in_other_tests(key: str, start: list, minimum: int, raw: int, label: str,
+                                                  value: float) -> None:  # fmt: skip
+    app = run_app()
+    chooser = app.multiselect(key=key)
+    assert chooser.value == start and chooser.options[-1] == "Custom"
+    chooser.set_value([start[0], "Custom"]).run()
+    slider = app.slider(key=f"{key}_slider")
+    assert slider.min == minimum
+    slider.set_value(raw).run()
+    app.button(key=f"{key}_add").click().run()
+    assert not app.exception
+    assert app.multiselect(key=key).value == [start[0], label]
+    assert app.session_state[f"{key}_custom"].get(label, value) == pytest.approx(value)
