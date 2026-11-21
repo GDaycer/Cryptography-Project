@@ -4,7 +4,7 @@ Secure Video Share System (COM0430 school project): hides a password-encrypted t
 
 ## Requirements
 
-- **Python 3.11 or newer** ([python.org](https://www.python.org/downloads/)). On Windows, tick "Add Python to PATH" in the installer.
+- **Python 3.11 to 3.14** ([python.org](https://www.python.org/downloads/)). On Windows, tick "Add Python to PATH" in the installer. On a Mac, macOS 15 or newer is needed.
 - **Git** ([git-scm.com](https://git-scm.com/)), or download the code as a ZIP instead (see below).
 
 ffmpeg does not need a separate install: it comes with the `imageio-ffmpeg` package.
@@ -39,6 +39,8 @@ ffmpeg does not need a separate install: it comes with the `imageio-ffmpeg` pack
    It opens in the browser.
 
 Next time, only activate the venv (`.venv\Scripts\activate`) and run `streamlit run app.py`. After pulling new changes, run `pip install -r requirements.txt` again in case the requirements changed.
+
+The library versions in `requirements.txt` are pinned to the exact versions the tests passed with, so every computer installs the same ones.
 
 ## Usage
 
