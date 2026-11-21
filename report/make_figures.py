@@ -3,7 +3,9 @@
 The Tests tab exports charts sized for the screen. A two-column IEEE page
 needs narrower charts with readable 7-8 pt text, so this script redraws
 tests a, c, d, e, f and g from the exported CSV files in the same colours,
-plus an example of an original and a stego frame.
+plus an example of an original and a stego frame. Test h's figure
+(figures/fig_h_keys.png) is the chart the Tests tab exports, used as is in a
+full-width figure.
 
 Usage: python report/make_figures.py [results_dir]  (default: results)
 """

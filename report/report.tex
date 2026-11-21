@@ -50,7 +50,7 @@ email@example.edu}}
 \maketitle
 
 \begin{abstract}
-Encryption protects the content of a message but not the fact that it exists; steganography hides that fact by placing the message inside an ordinary carrier. Video is a large and common carrier, but nearly every shared video is re-encoded with a lossy codec, which destroys simple hiding methods such as least-significant-bit embedding. This report presents the Secure Video Share System, a Python application that hides a password-encrypted text message inside a video so that it survives H.264 re-encoding. The message is compressed and encrypted with AES-256-GCM or ChaCha20-Poly1305 under a key derived with Argon2id, in a container whose header is authenticated as associated data. The encrypted bytes are protected with Reed-Solomon coding, repeated up to 64 times across and within frames, and embedded with dithered quantization index modulation into one mid-frequency DCT coefficient of each $8\times8$ luma block. The decoder soft-combines all copies before checking any checksum and detects the embedding parameters by itself. Seven test scenarios evaluate the system. Messages were recovered exactly in all 24 accuracy combinations and after H.264 re-encoding at CRF 18 and 23, MJPEG re-encoding, 20\,\% frame loss and 100 flipped file bytes; CRF 28 is the breaking point. Every modified frame stays above 42.5~dB PSNR and 0.97 SSIM. Wrong passwords and tampering give one generic error with no partial output. AES-256-GCM is about twice as fast as ChaCha20-Poly1305 on large payloads with hardware support, while both take microseconds for typical messages. A histogram analysis shows that the embedding smooths a characteristic pattern of H.264-decoded video, which is reported as a limitation together with directions for future work.
+Encryption protects the content of a message but not the fact that it exists; steganography hides that fact by placing the message inside an ordinary carrier. Video is a large and common carrier, but nearly every shared video is re-encoded with a lossy codec, which destroys simple hiding methods such as least-significant-bit embedding. This report presents the Secure Video Share System, a Python application that hides a password-encrypted text message inside a video so that it survives H.264 re-encoding. The message is compressed and encrypted with AES-256-GCM or ChaCha20-Poly1305 under a key derived with Argon2id, in a container whose header is authenticated as associated data. The encrypted bytes are protected with Reed-Solomon coding, repeated up to 64 times across and within frames, and embedded with dithered quantization index modulation into one mid-frequency DCT coefficient of each $8\times8$ luma block. The decoder soft-combines all copies before checking any checksum and detects the embedding parameters by itself. Eight test scenarios evaluate the system. Messages were recovered exactly in all 24 accuracy combinations and after H.264 re-encoding at CRF 18 and 23, MJPEG re-encoding, 20\,\% frame loss and 100 flipped file bytes; CRF 28 is the breaking point. Every modified frame stays above 42.5~dB PSNR and 0.97 SSIM. Wrong passwords and tampering give one generic error with no partial output. AES-256-GCM is about twice as fast as ChaCha20-Poly1305 on large payloads with hardware support, while both take microseconds for typical messages. Keys derived with Argon2id from one password and fresh salts were unique, showed the full avalanche effect for a one-bit salt or one-character password change, and passed the NIST SP 800-22 statistical tests. A histogram analysis shows that the embedding smooths a characteristic pattern of H.264-decoded video, which is reported as a limitation together with directions for future work.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -74,7 +74,7 @@ The project had five objectives:
 \item Hide the encrypted bytes in the video with a method that survives H.264 re-encoding at the quality levels used in practice.
 \item Keep the visual change below the targets of a peak signal-to-noise ratio (PSNR) of at least \SI{40}{dB} and a mean structural similarity (SSIM) of at least 0.95.
 \item Offer a simple user interface with Encrypt, Decrypt and Tests tabs.
-\item Evaluate the system with seven test scenarios (a--g): accuracy, degradation, incorrect key, performance, visual quality, capacity and histogram analysis.
+\item Evaluate the system with eight test scenarios (a--h): accuracy, degradation, incorrect key, performance, visual quality, capacity, histogram analysis and the quality of the generated keys.
 \end{enumerate}
 
 \subsection{Scope and Limitations}
@@ -83,7 +83,7 @@ The system hides text, not files. It accepts MP4, MKV and AVI input and always w
 The following are out of scope: resizing, cropping, rotation and frame-rate changes (they destroy the $8\times8$ block grid or the frame order), very small videos below about $480\times360$ for the Robust level, and resistance to dedicated steganalysis. The hiding layout is not keyed, so anyone with the software can check whether a video carries a message; only the content is protected by the password. Section~\ref{sec:conclusion} lists these points as future work.
 
 \subsection{Report Organization}
-Section~\ref{sec:background} introduces the cryptographic and signal-processing background. Section~\ref{sec:impl} describes the implementation: the cryptographic layer, the hiding method, the error-correction layer, video input and output, the user interface and the test setup. Section~\ref{sec:results} presents the results of the seven test scenarios, and Section~\ref{sec:discussion} discusses them. Section~\ref{sec:conclusion} concludes and lists future work. The appendices contain supporting printouts and parameter tables.
+Section~\ref{sec:background} introduces the cryptographic and signal-processing background. Section~\ref{sec:impl} describes the implementation: the cryptographic layer, the hiding method, the error-correction layer, video input and output, the user interface and the test setup. Section~\ref{sec:results} presents the results of the eight test scenarios, and Section~\ref{sec:discussion} discusses them. Section~\ref{sec:conclusion} concludes and lists future work. The appendices contain supporting printouts and parameter tables.
 
 %% ===================================================================
 \section{Background}\label{sec:background}
@@ -128,6 +128,9 @@ Above about \SI{40}{dB}, differences are generally invisible. The \emph{structur
 
 Simple steganalysis compares histograms. The chi-square attack of Westfeld and Pfitzmann~\cite{westfeld2000} detects LSB embedding from the pairs of values it equalises. This project compares original and stego histograms with the chi-square distance, the Kullback-Leibler (KL) divergence and the histogram intersection.
 
+\subsection{Testing Generated Keys}
+A key must be \emph{unique}, \emph{unpredictable} and \emph{random}. NIST SP 800-22~\cite{nist80022} describes unpredictability as the property that no output can be predicted from earlier or related outputs, and provides a suite of 15 statistical tests of randomness, among them the frequency, runs, rank, spectral, template, linear complexity, serial, entropy and random-excursion tests. Each test turns a bit sequence into a $p$-value, the probability that a truly random sequence would look at least this unusual; NIST treats $p < 0.01$ as evidence against randomness. Because random data still gives $p < 0.01$ about once in 100 statistics, NIST judges many $p$-values together rather than each on its own. For a key derivation function, unpredictability also means the \emph{avalanche effect}: a one-bit change of the input should change about half of the output bits. The \emph{strict avalanche criterion} of Webster and Tavares~\cite{webster1985} requires this of every output bit on its own. Uniqueness is measured with the Hamming distance, the number of differing bits: two independent random 256-bit keys differ in Binomial$(256, \tfrac{1}{2})$ bits, 128 on average with a standard deviation of 8.
+
 %% ===================================================================
 \section{Implementation}\label{sec:impl}
 %% ===================================================================
@@ -156,7 +159,7 @@ Library & Purpose \\
 \end{table}
 
 \subsection{Architecture}
-Fig.~\ref{fig:arch} shows the module structure. The \texttt{core/pipeline.py} module provides the two entry points, \texttt{encode(video, text, password, algorithm)} and \texttt{decode(video, password)}. The \texttt{crypto} package derives keys, encrypts and builds the container; the \texttt{stego} package performs the DCT-QIM embedding, the error correction and the video input/output. The \texttt{scenarios} package implements the seven tests, and \texttt{metrics} computes PSNR, SSIM, BER, histogram distances and performance figures.
+Fig.~\ref{fig:arch} shows the module structure. The \texttt{core/pipeline.py} module provides the two entry points, \texttt{encode(video, text, password, algorithm)} and \texttt{decode(video, password)}. The \texttt{crypto} package derives keys, encrypts and builds the container; the \texttt{stego} package performs the DCT-QIM embedding, the error correction and the video input/output. The \texttt{scenarios} package implements the eight tests, and \texttt{metrics} computes PSNR, SSIM, BER, histogram distances, performance figures and the statistical tests on keys.
 
 \begin{figure}[!t]
 \centering
@@ -165,7 +168,7 @@ Fig.~\ref{fig:arch} shows the module structure. The \texttt{core/pipeline.py} mo
   arr/.style={-{Stealth[length=2mm]}, semithick}]
 \node[box, fill=blue!8, minimum width=7.8cm] (ui) {\texttt{app.py}: Streamlit UI (Encrypt, Decrypt, Tests tabs)};
 \node[box, fill=orange!12, below=5mm of ui.south west, anchor=north west, minimum width=4.6cm] (pipe) {\texttt{core/pipeline.py}\\ \texttt{encode()} / \texttt{decode()}};
-\node[box, fill=green!10, below=5mm of ui.south east, anchor=north east, minimum width=2.9cm] (scen) {\texttt{scenarios/}\\ tests a--g, samples};
+\node[box, fill=green!10, below=5mm of ui.south east, anchor=north east, minimum width=2.9cm] (scen) {\texttt{scenarios/}\\ tests a--h, samples};
 \node[box, fill=red!8, below=5mm of pipe.south west, anchor=north west, minimum width=2.2cm] (crypto) {\texttt{crypto/}\\ keygen, ciphers,\\ container};
 \node[box, fill=red!8, right=2mm of crypto, minimum width=2.2cm] (stego) {\texttt{stego/}\\ dct\_qim, ecc,\\ video\_io};
 \node[box, fill=green!10, below=5mm of scen, minimum width=2.9cm] (metrics) {\texttt{metrics/}\\ quality, histogram,\\ perf};
@@ -395,11 +398,11 @@ The decoder does not need to be told the step size or the level. It proceeds as 
 Frames are read and written through the ffmpeg binary bundled with \texttt{imageio-ffmpeg}, with frame-rate conversion disabled so that no frames are duplicated or dropped on reading. The stego video is written as an AVI file with the lossless FFV1 codec~\cite{rfc9043} in YUV 4:4:4, limited range, BT.601, and the original audio is muxed back in. As described in Section~\ref{sec:evolution}, an earlier RGB output displayed with a yellowish tint. The BGR-to-YUV conversion rounds pixels by at most 2 levels (0.4 on average), which flips none of the hidden bits.
 
 \subsection{User Interface}
-The user interface is a Streamlit web application with three tabs (Fig.~\ref{fig:ui} in Appendix~\ref{app:ui}). The \emph{Encrypt} tab takes the cipher, the robustness level, the video, the message and the password, shows the maximum message length for the uploaded video, runs the pipeline with a progress bar, reports the encryption time, embedding time, PSNR and number of modified frames, and offers the stego video for download. The \emph{Decrypt} tab takes the stego video (AVI, MP4 or MKV, so that a re-encoded copy also works) and the password, and shows the message or the generic error. The \emph{Tests} tab runs the seven scenarios with editable parameters and shows each result as a verdict, a table and charts, which are also saved as CSV and PNG files.
+The user interface is a Streamlit web application with three tabs (Fig.~\ref{fig:ui} in Appendix~\ref{app:ui}). The \emph{Encrypt} tab takes the cipher, the robustness level, the video, the message and the password, shows the maximum message length for the uploaded video, runs the pipeline with a progress bar, reports the encryption time, embedding time, PSNR and number of modified frames, and offers the stego video for download. The \emph{Decrypt} tab takes the stego video (AVI, MP4 or MKV, so that a re-encoded copy also works) and the password, and shows the message or the generic error. The \emph{Tests} tab runs the eight scenarios with editable parameters and shows each result as a verdict, a table and charts, which are also saved as CSV and PNG files.
 
 \subsection{Testing Methodology}
 \subsubsection{Unit tests}
-Every module received \texttt{pytest} unit tests before the next layer was built on it; the suite contains 171 test cases in 12 files. They cover, for example, that a fresh salt and nonce are used on every encryption, that changing any single byte of a container fails decryption, that hidden bits survive the FFV1 file, that frames can be assigned after frames are dropped, and that only the necessary frames are modified. Appendix~\ref{app:pytest} shows a test run.
+Every module received \texttt{pytest} unit tests before the next layer was built on it; the suite contains 213 test cases in 14 files. They cover, for example, that a fresh salt and nonce are used on every encryption, that changing any single byte of a container fails decryption, that hidden bits survive the FFV1 file, that frames can be assigned after frames are dropped, and that only the necessary frames are modified. Appendix~\ref{app:pytest} shows a test run.
 
 \subsubsection{Sample videos}
 So that results can be repeated, the test scenarios use synthetic sample clips generated from a fixed seed: a 10-second, $640\times480$, 25 frames-per-second pan across four photographs bundled with scikit-image, with a moving textured square, light noise and a \SI{440}{Hz} audio tone. The clip is produced as MP4 (H.264), MKV (H.264) and AVI (MJPEG). Tests b--g use the MP4 version. The user can also run every test on their own video.
@@ -411,11 +414,11 @@ All results in Section~\ref{sec:results} come from one run of every scenario wit
 \section{Results}\label{sec:results}
 %% ===================================================================
 
-This section presents the seven test scenarios. Each scenario is a module in the \texttt{scenarios} package; it runs through the same \texttt{encode} and \texttt{decode} functions as the user interface and saves its table as CSV and its charts as PNG. The charts in this section are the exported PNG files. Table~\ref{tab:summary} gives an overview.
+This section presents the eight test scenarios. Each scenario is a module in the \texttt{scenarios} package; it runs through the same \texttt{encode} and \texttt{decode} functions as the user interface and saves its table as CSV and its charts as PNG. The charts in this section are the exported PNG files. Table~\ref{tab:summary} gives an overview.
 
 \begin{table*}[!t]
 \centering
-\caption{Summary of the Seven Test Scenarios (Default Parameters, Built-in Samples)}\label{tab:summary}
+\caption{Summary of the Eight Test Scenarios (Default Parameters, Built-in Samples; Test h with 3,907 Keys)}\label{tab:summary}
 \begin{tabular}{@{}llp{11.2cm}@{}}
 \toprule
 Test & Outcome & Main result \\
@@ -427,6 +430,7 @@ d. Performance & comparison & At 10~MB, AES-256-GCM encrypts at 3,834~MB/s and C
 e. Visual quality & pass & 96 modified frames: mean PSNR 42.7~dB (min 42.5), mean SSIM 0.972 (min 0.971), extraction BER 0. Encryption 0.12~s vs.\ embedding 14.2~s. \\
 f. Capacity & pass & Robust capacity of the 10~s clip: 1,338 container bytes. $\Dq$ = 16, 26 and 32 meet both targets at every payload; $\Dq$ = 40 does not. \\
 g. Histogram & informational & Histogram intersection 0.87--0.96 per channel; the comb pattern in the Y histogram of the H.264 source is smoothed by embedding. \\
+h. Generated keys & pass & 3,907 Argon2id keys from one password: all distinct, pairs differ in 128.0 of 256 bits on average; one salt bit or password character changes 49.7--50.1\,\% of key bits; 13 NIST SP 800-22 tests applied (2 not applicable to this sequence), 14 of their 15 p-values $\ge 0.01$ and one at 0.0065, within chance. \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -647,12 +651,85 @@ R & 0.0041 & 0.0119 & 0.957 & 0.994 & 0.086\,/\,0.094 \\
 \label{fig:g}
 \end{figure}
 
+\subsection{Test h: Generated Keys}
+\emph{Method.} The test derived 3,907 keys (1,000,192 bits, the sequence length NIST recommends) exactly as encryption does: Argon2id of one fixed password with a fresh 16-byte salt from the operating system's random number generator. Using a single password is the strict case: any trace of the password in the keys would show up. Three properties were checked:
+\begin{itemize}
+\item \emph{Uniqueness.} No key may repeat, and the Hamming distances of all 7,630,371 pairs must match Binomial$(256, \tfrac{1}{2})$: the mean distance and the closest pair are tested against it.
+\item \emph{Unpredictability.} From one base key, 128 keys were derived with one salt bit flipped and 28 with one password character changed. On average half of the key bits must change (avalanche effect), and each of the 256 key bits must flip in about half of the 156 cases (strict avalanche criterion). As a control, the same password and salt must give the same key, since decryption depends on it.
+\item \emph{Randomness.} All keys, joined into one bit stream, went through the 15 NIST SP 800-22 tests with the default parameters of NIST's Statistical Test Suite (STS).
+\end{itemize}
+NIST publishes its suite as C source code, which needs a C compiler on every computer. The project therefore uses a Python port of the tests (\texttt{nist80022}, MIT licence), bundled with two bugs fixed: the longest-run test called a function that SciPy no longer has, and Maurer's universal test chose the wrong block length for long sequences. A unit test checks that the port reproduces the $p$-values that NIST's STS~2.1.2 prints for NIST's reference sequence (the first million bits of $e$) to six decimal places. A second port, \texttt{nistrng}, failed this check in 5 of the 15 tests and was not used.
+
+Every check gives a $p$-value at NIST's level $\alpha = 0.01$. As NIST does, the $p$-values of the test are judged together: the test passes when no more of them fall below 0.01 than chance explains at 99\,\% confidence, and none falls below $10^{-4}$, which chance practically never produces. In a simulation of 200,000 runs with random $p$-values, this rule failed 0.19\,\% of them. A real weakness gives $p$-values near 0, usually in several checks at once; unit tests confirm that duplicate keys and a derivation in which one input bit changes only one key bit both fail.
+
+\emph{Result.} All three properties passed (Table~\ref{tab:h}). The 3,907 keys were all distinct, and the distribution of pairwise distances is indistinguishable from the binomial one (Fig.~\ref{fig:h}, left); the closest pair differed in 88 bits, where 87 is expected for this many pairs. A one-bit change of the salt changed 50.1\,\% of the key bits and a one-character change of the password 49.7\,\%, centred on half of the bits (Fig.~\ref{fig:h}, right), and 254 of the 256 key bits passed the strict avalanche criterion individually, where chance allows up to 7 failures.
+
+Table~\ref{tab:hnist} lists the NIST results. Thirteen tests were applied and 14 of their 15 $p$-values are above 0.01. The backward cumulative-sums $p$-value is 0.0065, one of 19 $p$-values of the whole test below 0.01, where chance allows up to two. The two random-excursion tests did not apply to this sequence: they need at least 500 returns of the random walk to zero, and this one had 371. NIST's suite skips such sequences in the same way, and it happens to about 38\,\% of random sequences of a million bits.
+
+Deriving the keys took 192~s (49~ms per key on four cores) and the NIST tests 27~s. For a live demonstration the Tests tab defaults to 1,600 keys (about 80~s), which runs 11 of the 15 tests; the others need a million bits.
+
+\begin{table}[!t]
+\centering
+\caption{Test h: Uniqueness and Unpredictability of 3,907 Argon2id Keys}\label{tab:h}
+\footnotesize
+\begin{tabular}{@{}llll@{}}
+\toprule
+Check & Measured & Random keys & $p$ \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Uniqueness}} \\
+Distinct keys & 3,907 of 3,907 & all & -- \\
+Mean pair distance & 128.001 bits & 128 bits & 0.72 \\
+Closest pair & 88 bits & about 87 bits & 0.92 \\
+\multicolumn{4}{@{}l}{\emph{Unpredictability}} \\
+Same inputs, same key & yes & yes & -- \\
+1 salt bit flipped ($128\times$) & 50.07\,\% changed & 50\,\% & 0.80 \\
+1 password char.\ ($28\times$) & 49.65\,\% changed & 50\,\% & 0.56 \\
+Key bits flipping half the time & 254 of 256 & ${\ge}\,249$ & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!t]
+\centering
+\caption{Test h: NIST SP 800-22 Results on 1,000,192 Key Bits}\label{tab:hnist}
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+Section & Test & $p$-value \\
+\midrule
+2.1 & Frequency (monobit) & 0.0844 \\
+2.2 & Frequency within a block & 0.9291 \\
+2.3 & Runs & 0.1729 \\
+2.4 & Longest run of ones & 0.6880 \\
+2.5 & Binary matrix rank & 0.1613 \\
+2.6 & Discrete Fourier transform & 0.6583 \\
+2.7 & Non-overlapping template & 0.5831 \\
+2.8 & Overlapping template & 0.0254 \\
+2.9 & Maurer's universal & 0.2037 \\
+2.10 & Linear complexity & 0.8028 \\
+2.11 & Serial ($m = 16$) & 0.6032, 0.8134 \\
+2.12 & Approximate entropy ($m = 10$) & 0.9989 \\
+2.13 & Cumulative sums (fwd., bwd.) & 0.0711, 0.0065$^{*}$ \\
+2.14 & Random excursions & n/a$^{\dagger}$ \\
+2.15 & Random excursions variant & n/a$^{\dagger}$ \\
+\bottomrule
+\multicolumn{3}{@{}p{0.95\columnwidth}@{}}{\scriptsize $^{*}$Below 0.01; within the two such $p$-values chance allows. $^{\dagger}$Not applicable: 371 cycles, NIST requires 500.}
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.82\textwidth]{fig_h_keys.png}
+\caption{Test h. Left: Hamming distance of all 7,630,371 key pairs (blue) and the Binomial$(256,\frac{1}{2})$ distribution of independent random keys (line). Right: key bits changed when one salt bit is flipped (blue) or one password character is changed (orange); the dashed line marks half of the 256 bits.}
+\label{fig:h}
+\end{figure*}
+
 %% ===================================================================
 \section{Discussion}\label{sec:discussion}
 %% ===================================================================
 
 \subsection{Meeting the Objectives}
-All five objectives were met. The cryptographic layer detected every wrong key and every modification in test~c and never leaked partial text. The hiding layer recovered the message after H.264 re-encoding at CRF 18 and 23, the two settings that matter most in practice. The visual quality stayed above 40~dB PSNR and 0.95 SSIM on every modified frame. The user interface works as designed (Appendix~\ref{app:ui}), and all seven scenarios ran successfully.
+All five objectives were met. The cryptographic layer detected every wrong key and every modification in test~c and never leaked partial text. The hiding layer recovered the message after H.264 re-encoding at CRF 18 and 23, the two settings that matter most in practice. The visual quality stayed above 40~dB PSNR and 0.95 SSIM on every modified frame. The user interface works as designed (Appendix~\ref{app:ui}), and all eight scenarios ran successfully. Test~h adds evidence for objective~1: the keys the password derivation produces behave like random keys.
 
 \subsection{Where the Robustness Comes From}
 Test~b shows that the robustness comes from three layers working together, and that each one solves a different problem. The QIM step size turns a fragile LSB into a margin of $\pm\Dq/2$ that survives mild changes such as the YUV conversion and MJPEG. Repetition with soft combining turns a raw error rate of 23\,\% into zero, as long as the copies fail independently, which is why each copy uses a different block order and why the chunk order is shuffled per round. Reed-Solomon coding then removes the few remaining errors and makes the result exact, which the AEAD tag requires. Without the error-correction layer, even CRF~18 would be fatal, since one wrong bit in 7 would reach the tag check.
@@ -666,7 +743,7 @@ The design makes three explicit trade-offs:
 \end{itemize}
 
 \subsection{Security Considerations}
-The confidentiality and integrity of the message rest on standard primitives used correctly: a fresh random salt and nonce per message, a memory-hard KDF, AEAD with the header as associated data, and a uniform error message. The weak point is the password itself: a short or common password can still be guessed offline by anyone who has the video. The steganographic layer offers weaker guarantees. The block layout and dither are derived from a public seed, so the software can detect whether a video carries a message, and test~g shows a statistical trace in the luma histogram. The system therefore hides the message from casual observers, not from a determined analyst with this software. Since the message is encrypted, such an analyst learns that a message exists but not what it says.
+The confidentiality and integrity of the message rest on standard primitives used correctly: a fresh random salt and nonce per message, a memory-hard KDF, AEAD with the header as associated data, and a uniform error message. The weak point is the password itself: a short or common password can still be guessed offline by anyone who has the video. The steganographic layer offers weaker guarantees. The block layout and dither are derived from a public seed, so the software can detect whether a video carries a message, and test~g shows a statistical trace in the luma histogram. The system therefore hides the message from casual observers, not from a determined analyst with this software. Since the message is encrypted, such an analyst learns that a message exists but not what it says. Test~h supports the key side of this argument: keys from the same password with different salts were statistically indistinguishable from random bits, so a known key of one message says nothing about the key of another.
 
 \subsection{Comparison with the Original Plan}
 Several parts of the original plan changed during development (Section~\ref{sec:evolution}): LSB embedding was replaced with DCT-QIM, the embedding moved from high to mid frequencies, the repetition was doubled from 32 to 64 copies, and the output changed from RGB to YUV 4:4:4. In addition, the quality target was relaxed from SSIM $\ge 0.98$ to $\ge 0.95$ after the prototype showed that $\Dq = 16$, which met the stricter target, needed about four times more copies at CRF~23. The target compression range was likewise narrowed from CRF~18--28 to CRF~18--23, with CRF~28 reported as the breaking point.
@@ -675,7 +752,7 @@ Several parts of the original plan changed during development (Section~\ref{sec:
 \section{Conclusions and Future Work}\label{sec:conclusion}
 %% ===================================================================
 
-This project built a working system that hides a password-encrypted text message in a video and recovers it after the video has been re-encoded with H.264 at CRF~23. It combines AES-256-GCM or ChaCha20-Poly1305 with Argon2id key derivation for the cryptographic layer, and dithered quantization index modulation of a mid-frequency DCT coefficient, Reed-Solomon coding, 64-fold repetition and soft combining for the hiding layer. Every modified frame stays above 42~dB PSNR and 0.97 SSIM. All seven test scenarios met their criteria or, where no criterion applies, produced the expected comparison.
+This project built a working system that hides a password-encrypted text message in a video and recovers it after the video has been re-encoded with H.264 at CRF~23. It combines AES-256-GCM or ChaCha20-Poly1305 with Argon2id key derivation for the cryptographic layer, and dithered quantization index modulation of a mid-frequency DCT coefficient, Reed-Solomon coding, 64-fold repetition and soft combining for the hiding layer. Every modified frame stays above 42~dB PSNR and 0.97 SSIM. All eight test scenarios met their criteria or, where no criterion applies, produced the expected comparison.
 
 The main lessons were practical. Pixel LSB embedding cannot survive even the rounding to 8-bit pixels. High-frequency embedding is the first thing a video codec removes. Error rates after compression are far higher than expected, so error correction must be designed together with the hiding method, not added afterwards. Combining many weak copies is much more effective than making a single copy strong.
 
@@ -734,6 +811,14 @@ Z. Wang, A.~C. Bovik, H.~R. Sheikh, and E.~P. Simoncelli, ``Image quality assess
 A. Westfeld and A. Pfitzmann, ``Attacks on steganographic systems,'' in \emph{Information Hiding: 3rd Int.\ Workshop}, LNCS vol.~1768. Berlin, Germany: Springer, 2000, pp.~61--76.
 \note{The chi-square attack on LSB embedding; the basis of histogram-based steganalysis (test~g).}
 
+\bibitem{nist80022}
+A. Rukhin, J. Soto, J. Nechvatal, M. Smid, E. Barker, S. Leigh, M. Levenson, M. Vangel, D. Banks, A. Heckert, J. Dray, S. Vo, and L. Bassham, ``A statistical test suite for random and pseudorandom number generators for cryptographic applications,'' NIST Special Publication 800-22 Rev.~1a, Apr.\ 2010.
+\note{The 15 statistical tests of randomness, their parameters and minimum sequence lengths, and the $\alpha = 0.01$ decision rule used in test~h.}
+
+\bibitem{webster1985}
+A.~F. Webster and S.~E. Tavares, ``On the design of S-boxes,'' in \emph{Advances in Cryptology---CRYPTO '85}, LNCS vol.~218. Berlin, Germany: Springer, 1986, pp.~523--534.
+\note{Defines the strict avalanche criterion used for the unpredictability check in test~h.}
+
 \bibitem{rfc9043}
 M. Niedermayer, D. Rice, and J. Martinez, ``FFV1 video coding format versions 0, 1, and 3,'' RFC 9043, Internet Engineering Task Force, Aug.\ 2021.
 \note{The lossless video codec used for the stego output.}
@@ -772,7 +857,7 @@ Fig.~\ref{fig:ui} shows the Encrypt tab after a message was hidden in the sample
 \end{figure}
 
 \section{Unit Test Run}\label{app:pytest}
-The full unit test suite runs with the single command \texttt{pytest}. The printout below is from the final version of the code; it includes short versions of all seven scenarios on 3-second sample clips.
+The full unit test suite runs with the single command \texttt{pytest}. The printout below is from the final version of the code; it includes short versions of all eight scenarios on 3-second sample clips.
 
 \begin{lstlisting}
 $ pytest -q
@@ -801,7 +886,9 @@ File & What it checks \\
 \texttt{test\_pipeline} & encode/decode, generic errors, similar failure times, custom $\Dq$, H.264 CRF 23 \\
 \texttt{test\_quality} & PSNR, SSIM, BER \\
 \texttt{test\_metrics} & histogram distances, timing \\
-\texttt{test\_scenarios} & all seven scenarios on short clips \\
+\texttt{test\_scenarios} & all eight scenarios on short clips; test~h's pass rule \\
+\texttt{test\_nist\_sp800\_22} & all 15 NIST tests reproduce NIST STS 2.1.2 on \texttt{data.e}; skips, bad input \\
+\texttt{test\_key\_tests} & uniqueness and avalanche checks pass random keys, fail duplicates and weak derivations \\
 \texttt{test\_app} & the three tabs render and ask for missing input \\
 \texttt{test\_skeleton} & modules import, ffmpeg is available \\
 \bottomrule
