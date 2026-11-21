@@ -12,7 +12,7 @@ Key design decisions:
 - **Key generation:** Argon2id derives the key from the user's password plus a CSPRNG salt from Python's `secrets` module.
 - **Hiding method:** DCT-domain embedding with Quantization Index Modulation (QIM) on the brightness (Y) channel, chosen because the text must survive compression.
 - **Robustness:** Reed-Solomon error correction plus chunks repeated across frames and combined by voting. A robustness level setting trades capacity for surviving re-encoding up to CRF 23.
-- **Input / output:** MP4 or AVI in; AVI out, encoded with the lossless FFV1 codec, original audio kept.
+- **Input / output:** MP4, MKV or AVI in; AVI out, encoded with the lossless FFV1 codec, original audio kept.
 - **UI:** three tabs — Encrypt, Decrypt, Tests.
 
 ## 2. Cryptography
@@ -127,7 +127,7 @@ results/                   CSV + PNG exports for the report
 
 1. Choose the cipher: AES-256-GCM or ChaCha20-Poly1305 (radio button).
 2. Choose the robustness level: Robust (default) or Standard.
-3. Upload an MP4 or AVI video. The tab shows the maximum text length for this video and level, or warns if the resolution is too small for Robust.
+3. Upload an MP4, MKV or AVI video. The tab shows the maximum text length for this video and level, or warns if the resolution is too small for Robust.
 4. Enter the secret text and the password (no need to enter it twice). An "Advanced" section sets Δ.
 5. Click Encrypt. A progress bar runs through key derivation, encryption and embedding.
 6. A summary shows encryption time, embedding time, PSNR and the number of frames changed.

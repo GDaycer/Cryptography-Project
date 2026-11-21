@@ -62,7 +62,7 @@ def encrypt_tab() -> None:
     """Tab 1: hide an encrypted message in a video."""
     algorithm = st.radio("Cipher", list(Algorithm), format_func=lambda a: a.label, horizontal=True)
     level = LEVEL_LABELS[st.radio("Robustness", list(LEVEL_LABELS))]
-    upload = st.file_uploader("Video", type=["mp4", "avi"], key="encrypt_upload")
+    upload = st.file_uploader("Video", type=["mp4", "mkv", "avi"], key="encrypt_upload")
     forget_if_new_file(upload, "encrypt", ["encrypt_result"])
 
     limit = None

@@ -1,5 +1,6 @@
 """End-to-end tests for core.pipeline: encode, decode, failure modes, robustness."""
 
+import subprocess
 import time
 from pathlib import Path
 
@@ -139,6 +140,23 @@ def test_other_input_formats(tmp_path: Path, suffix: str, codec: str) -> None:
     src = write_clip(tmp_path / f"in{suffix}", textured_frames(16, seed=5), codec=codec)
     res = pipeline.encode(src, TEXT, PW, output=tmp_path / "o.avi", level=pipeline.STANDARD)
     assert pipeline.decode(res.output, PW) == TEXT
+
+
+def test_typical_mkv_input(tmp_path: Path) -> None:
+    """An MKV as players and recorders write it: VP9 video, Opus audio and a subtitle track."""
+    plain = write_clip(tmp_path / "plain.mkv", textured_frames(16, seed=6))
+    subs = tmp_path / "subs.srt"
+    subs.write_text("1\n00:00:00,000 --> 00:00:00,500\nHello\n")
+    src = tmp_path / "typical.mkv"
+    subprocess.run([video_io.FFMPEG, "-y", "-loglevel", "error", "-i", str(plain), "-i", str(subs),
+                    "-map", "0:v", "-map", "0:a", "-map", "1:s", "-c:v", "libvpx-vp9", "-b:v", "2M",
+                    "-deadline", "realtime", "-cpu-used", "8", "-c:a", "libopus", "-c:s", "srt", str(src)],
+                   check=True)  # fmt: skip
+    res = pipeline.encode(src, TEXT, PW, output=tmp_path / "o.avi", level=pipeline.STANDARD)
+    out = video_io.probe(res.output)
+    assert pipeline.decode(res.output, PW) == TEXT
+    assert out.n_frames == video_io.probe(src).n_frames == 16
+    assert out.has_audio
 
 
 def test_progress_is_reported(clip: Path, tmp_path: Path) -> None:
