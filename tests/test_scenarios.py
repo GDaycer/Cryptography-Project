@@ -1,5 +1,6 @@
 """Tests for the scenarios package: each test a-h runs on a short sample and exports its results."""
 
+import random
 from pathlib import Path
 
 import pytest
@@ -97,17 +98,22 @@ def test_g_histogram(clips: dict[str, Path], tmp_path: Path) -> None:
     check_export(result, tmp_path)
 
 
-def test_h_key_randomness(tmp_path: Path) -> None:
+def test_h_key_randomness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rng = random.Random(7)  # seeded salts: repeatable, since each check fails random data 1 time in 100
+    monkeypatch.setattr(h_key_randomness, "new_salt", lambda: rng.randbytes(16))
     result = h_key_randomness.run(keys=200)  # 51,200 bits
     summary = result.extra_tables["summary"].iloc[0]
-    assert summary["bits"] == 51_200 and summary["distinct_keys"] == 200
-    assert result.passed, result.table[result.table["result"] == "fail"]
-    skipped = set(result.table.loc[result.table["result"] == "skipped", "test"])
+    assert summary["bits"] == 51_200 and summary["key_pairs_compared"] == 200 * 199 // 2
+    assert result.passed, result.table
+    assert list(result.table["property"].unique()) == ["Uniqueness", "Unpredictability", "Randomness"]
+    nist_table = result.extra_tables["NIST SP 800-22"]
+    skipped = set(nist_table.loc[nist_table["result"] == "skipped", "test"])
     assert "Maurer's universal statistical" in skipped and "Frequency (monobit)" not in skipped
     check_export(result, tmp_path)
 
 
-def test_h_flags_keys_that_are_not_random(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_h_flags_keys_that_are_not_unique_or_random(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(h_key_randomness, "generate_keys", lambda count, **_: [bytes(range(32))] * count)
     result = h_key_randomness.run(keys=200)
-    assert result.passed is False and (result.table["result"] == "fail").sum() >= 3
+    failed = set(result.table.loc[result.table["result"] == "fail", "property"])
+    assert result.passed is False and failed == {"Uniqueness", "Randomness"}

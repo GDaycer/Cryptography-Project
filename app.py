@@ -179,7 +179,7 @@ def show_result(result: ScenarioResult) -> None:
     {True: st.success, False: st.error, None: st.info}[result.passed](result.verdict)
     st.dataframe(result.table, hide_index=True, width="stretch")
     for name, table in result.extra_tables.items():
-        st.caption(name.replace("_", " ").capitalize())
+        st.caption(name if name[:1].isupper() else name.replace("_", " ").capitalize())
         st.dataframe(table, hide_index=True, width="stretch")
     for fig in result.figures.values():
         st.pyplot(fig, clear_figure=False)
@@ -308,9 +308,11 @@ def tests_tab() -> None:
         fill = st.slider("Payload fill", 0.1, 1.0, 1.0, 0.05, key="g_fill")
         run_test("g", lambda prog: g_histogram.run(video, level, fill, progress=prog))
 
-    with st.expander("h. Generated keys: NIST SP 800-22 randomness tests"):
-        st.caption("Argon2id keys from one password with fresh random salts, as encryption makes them, "
-                   "checked with NIST's 15 statistical tests.")  # fmt: skip
+    with st.expander("h. Generated keys: uniqueness, unpredictability, randomness (NIST SP 800-22)"):
+        st.caption("Argon2id keys from one password with fresh random salts, as encryption makes them. "
+                   "Uniqueness: no repeats, and key pairs differ in about half their bits. "
+                   "Unpredictability: one salt bit or password character changed alters about half the key bits. "
+                   "Randomness: NIST's 15 statistical tests.")  # fmt: skip
         keys = st.slider("Keys to generate", 100, 4_000, h_key_randomness.KEYS, 100, key="h_keys",
                          help=f"Each key is 256 bits and takes about 0.05 s. Four tests need 1,000,000 bits "
                               f"({h_key_randomness.FULL_KEYS:,} keys); with fewer they are skipped.")  # fmt: skip
