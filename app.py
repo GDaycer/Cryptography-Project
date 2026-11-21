@@ -21,6 +21,7 @@ LEVEL_LABELS = {
     "Standard: much more text, only if the file is shared unchanged": pipeline.STANDARD,
 }
 DEFAULT_DELTA = int(dct_qim.DEFAULT_DELTA)
+CUSTOM = "Custom"
 
 
 def work_dir() -> Path:
@@ -185,6 +186,35 @@ def show_result(result: ScenarioResult) -> None:
     result.save()  # CSV and PNG files go to results/
 
 
+def _add_custom(key: str, presets: dict, fmt) -> None:  # noqa: ANN001
+    """Add button callback: turn the slider value into a selected option and close the slider."""
+    value = st.session_state[f"{key}_slider"]
+    label = fmt(value)
+    if label not in presets:
+        st.session_state[f"{key}_custom"][label] = value
+    chosen = [c for c in st.session_state[key] if c != CUSTOM]
+    st.session_state[key] = chosen + ([label] if label not in chosen else [])
+
+
+def values_with_custom(key: str, label: str, presets: dict, fmt, slider: dict) -> dict:  # noqa: ANN001
+    """A multiselect of preset test values plus a "Custom" option.
+
+    Choosing "Custom" shows a slider (``slider`` holds its st.slider arguments)
+    and an Add button; the added value becomes a selected option, labelled by
+    ``fmt(value)``, and stays in the list. Returns the selected {label: value}.
+    """
+    custom = st.session_state.setdefault(f"{key}_custom", {})
+    st.session_state.setdefault(key, list(presets))
+    options = list(presets) + [c for c in custom if c not in presets] + [CUSTOM]
+    chosen = st.multiselect(label, options, key=key)
+    if CUSTOM in chosen:
+        left, right = st.columns([5, 1], vertical_alignment="bottom")
+        left.slider("Custom value", key=f"{key}_slider", **slider)
+        right.button("Add", key=f"{key}_add", on_click=_add_custom, args=(key, presets, fmt), width="stretch")
+    values = {**presets, **custom}
+    return {c: values[c] for c in chosen if c != CUSTOM}
+
+
 def run_test(key: str, runner) -> None:  # noqa: ANN001
     """A Run button that executes ``runner(progress)`` and keeps the result in the session."""
     if st.button("Run", key=f"run_{key}", type="primary"):
@@ -207,9 +237,12 @@ def tests_tab() -> None:
 
     with st.expander("a. Accuracy: payload sizes × formats × ciphers"):
         level = level_choice("a_level", "Standard")
-        chosen = st.multiselect("Payloads", list(a_accuracy.PAYLOADS), list(a_accuracy.PAYLOADS))
-        run_test("a", lambda prog: a_accuracy.run(videos, level, {k: a_accuracy.PAYLOADS[k] for k in chosen},
-                                                  progress=prog))  # fmt: skip
+        fits = min(capacity(str(v), level.id) for v in videos.values())
+        payloads = values_with_custom("a_payloads", "Payloads", a_accuracy.PAYLOADS, lambda n: f"{n:,} B",
+                                      {"min_value": 1, "max_value": max(fits, 1), "value": min(512, max(fits, 1)),
+                                       "format": "%d bytes",
+                                       "help": f"Up to {fits:,} bytes of text fit at the {level.name} level."})  # fmt: skip
+        run_test("a", lambda prog: a_accuracy.run(videos, level, payloads, progress=prog))
 
     with st.expander("b. Degradation: re-encoding, frame loss, file damage"):
         level = level_choice("b_level")
