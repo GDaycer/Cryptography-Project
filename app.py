@@ -311,10 +311,6 @@ def tests_tab() -> None:
         run_test("g", lambda prog: g_histogram.run(video, level, fill, progress=prog))
 
     with st.expander("h. Generated keys: uniqueness, unpredictability, randomness (NIST SP 800-22)"):
-        st.caption("Argon2id keys from one password with fresh random salts, as encryption makes them. "
-                   "Uniqueness: no repeats, and key pairs differ in about half their bits. "
-                   "Unpredictability: one salt bit or password character changed alters about half the key bits. "
-                   "Randomness: NIST's 15 statistical tests.")  # fmt: skip
         keys = st.slider("Keys to generate", 100, 4_000, h_key_randomness.KEYS, 100, key="h_keys",
                          help=f"Each key is 256 bits and takes about 0.05 s. Four tests need 1,000,000 bits "
                               f"({h_key_randomness.FULL_KEYS:,} keys); with fewer they are skipped.")  # fmt: skip
