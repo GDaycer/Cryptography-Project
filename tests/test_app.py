@@ -64,9 +64,9 @@ def test_custom_payload_can_be_added_in_test_a() -> None:
 
 
 @pytest.mark.parametrize("key, start, minimum, raw, label, value", [
-    ("b_crfs", ["18", "23", "28", "35"], 0, 26, "26", 26),
-    ("b_drops", ["1%", "5%", "10%", "20%"], 1, 15, "15%", 0.15),
-    ("b_flips", ["10", "100", "1000"], 1, 50, "50", 50),
+    ("b_crfs", ["18", "23", "28"], 0, 26, "26", 26),
+    ("b_drops", ["10%", "50%", "70%"], 1, 15, "15%", 0.15),
+    ("b_flips", ["10", "100", "200", "1000"], 1, 50, "50", 50),
     ("d_sizes", ["1 KB", "10 KB", "100 KB", "1 MB", "10 MB"], 1, 256, "256 KB", 256 * 1024),
     ("f_deltas", ["16", "26", "32", "40"], 4, 22, "22", 22),
     ("f_fills", ["10%", "25%", "50%", "75%", "100%"], 1, 60, "60%", 0.6),
@@ -84,3 +84,11 @@ def test_custom_value_can_be_added_in_other_tests(key: str, start: list, minimum
     assert not app.exception
     assert app.multiselect(key=key).value == [start[0], label]
     assert app.session_state[f"{key}_custom"].get(label, value) == pytest.approx(value)
+
+
+def test_degradation_defaults_keep_the_older_values_as_options() -> None:
+    app = run_app()
+    crfs, drops = app.multiselect(key="b_crfs"), app.multiselect(key="b_drops")
+    assert crfs.value == ["18", "23", "28"] and "35" in crfs.options
+    assert drops.value == ["10%", "50%", "70%"] and {"1%", "5%", "20%"} <= set(drops.options)
+    assert app.multiselect(key="b_flips").value == ["10", "100", "200", "1000"]
