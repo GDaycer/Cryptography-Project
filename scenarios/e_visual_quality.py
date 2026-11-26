@@ -39,7 +39,7 @@ def run(
                f"(target ≥ {SSIM_TARGET}), extraction BER {s.ber_mean:.2%} over {res.frames_modified} "
                f"modified frames. Encryption {s.crypto_s * 1e3:.0f} ms vs embedding {s.embed_s:.1f} s.")  # fmt: skip
     return ScenarioResult("e", "Visual quality", table.round(5), verdict, passed,
-                          {"per_frame": _per_frame(table), "timing": _timing(res)},
+                          {"per_frame": _per_frame(table)},
                           {"summary": summary})  # fmt: skip
 
 
@@ -53,18 +53,4 @@ def _per_frame(table: pd.DataFrame):  # noqa: ANN202
         low = min(target, float(table[col].min()))
         ax.set_ylim(low - (2 if col == "psnr_db" else 0.01), None)
         title(ax, f"{label} per modified frame")
-    return fig
-
-
-def _timing(res: pipeline.EncodeResult):  # noqa: ANN202
-    fig, (ax,) = figure(1, width=6, height=2.2)
-    labels = ["Encryption (Argon2id + AEAD)", "Embedding (ECC + DCT-QIM + video I/O)"]
-    values = [res.crypto_seconds, res.embed_seconds]
-    ax.barh([1, 0], values, color=[SERIES[1], SERIES[0]], height=0.55)
-    ax.set_yticks([1, 0], labels, fontsize=8)
-    for y, v in zip([1, 0], values):
-        ax.annotate(f"{v:.2f} s", (v, y), xytext=(4, -3), textcoords="offset points", fontsize=8)
-    ax.set_xlim(0, max(values) * 1.25)
-    ax.set_xlabel("seconds")
-    title(ax, "Where the time goes")
     return fig
