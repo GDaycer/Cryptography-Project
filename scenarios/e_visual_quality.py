@@ -1,4 +1,4 @@
-"""Test e: visual quality. Original vs stego frame by frame; crypto time vs embedding time."""
+"""Test e: visual quality. PSNR and SSIM of every modified frame, original vs stego."""
 
 import tempfile
 from pathlib import Path
@@ -25,19 +25,17 @@ def run(
     with tempfile.TemporaryDirectory() as tmp:
         res = pipeline.encode(video, random_text(text_bytes, 11), PASSWORD, algorithm,
                               Path(tmp) / "s.avi", level, progress=progress, detailed=True)  # fmt: skip
-    table = pd.DataFrame(res.frame_stats)
+    table = pd.DataFrame(res.frame_stats).drop(columns="ber", errors="ignore")
     summary = pd.DataFrame([{
         "frames_modified": res.frames_modified, "frames_total": res.frames_total,
         "psnr_mean_db": table["psnr_db"].mean(), "psnr_min_db": table["psnr_db"].min(),
         "ssim_mean": table["ssim"].mean(), "ssim_min": table["ssim"].min(),
-        "ber_mean": table["ber"].mean(),
-        "crypto_s": res.crypto_seconds, "embed_s": res.embed_seconds,
     }]).round(4)  # fmt: skip
     s = summary.iloc[0]
     passed = bool(s.psnr_mean_db >= PSNR_TARGET and s.ssim_mean >= SSIM_TARGET)
     verdict = (f"Mean PSNR {s.psnr_mean_db:.1f} dB (target ≥ {PSNR_TARGET:g}), mean SSIM {s.ssim_mean:.3f} "
-               f"(target ≥ {SSIM_TARGET}), extraction BER {s.ber_mean:.2%} over {res.frames_modified} "
-               f"modified frames. Encryption {s.crypto_s * 1e3:.0f} ms vs embedding {s.embed_s:.1f} s.")  # fmt: skip
+               f"(target ≥ {SSIM_TARGET}) over {res.frames_modified} modified frames; lowest frame "
+               f"{s.psnr_min_db:.1f} dB, SSIM {s.ssim_min:.3f}.")  # fmt: skip
     return ScenarioResult("e", "Visual quality", table.round(5), verdict, passed,
                           {"per_frame": _per_frame(table)},
                           {"summary": summary})  # fmt: skip
