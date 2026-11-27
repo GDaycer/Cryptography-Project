@@ -136,6 +136,8 @@ def quality(res: Path) -> None:
 
 def timing(res: Path) -> None:
     t = pd.read_csv(res / "test_e_visual_quality_summary.csv").iloc[0]
+    if "crypto_s" not in t:  # test e no longer exports timings; keep the existing figure
+        return
     fig, axs = axes(1, height=1.05)
     ax = axs[0, 0]
     labels = ["Encryption\n(Argon2id + AEAD)", "Embedding\n(ECC + DCT-QIM + video I/O)"]

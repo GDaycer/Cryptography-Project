@@ -24,9 +24,12 @@ from scenarios.base import CRITICAL, GOOD, INK_MUTED, SERIES, Progress, Scenario
 from stego import video_io
 from stego.ecc import Level
 
-CRFS = (18, 23, 28, 35)
-DROP_RATES = (0.01, 0.05, 0.10, 0.20)
-BYTE_FLIPS = (10, 100, 1000)
+CRFS = (18, 23, 28)  # defaults
+DROP_RATES = (0.10, 0.50, 0.70)
+BYTE_FLIPS = (10, 100, 200, 1000)
+CRF_OPTIONS = (18, 23, 28, 35)  # preset choices offered in the UI (defaults plus extra values)
+DROP_OPTIONS = (0.01, 0.05, 0.10, 0.20, 0.50, 0.70)
+FLIP_OPTIONS = BYTE_FLIPS
 MJPEG_QUALITY = 5
 
 

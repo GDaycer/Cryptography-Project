@@ -80,7 +80,7 @@ def test_d_performance(tmp_path: Path) -> None:
 def test_e_visual_quality(clips: dict[str, Path], tmp_path: Path) -> None:
     result = e_visual_quality.run(clips["MP4"], text_bytes=60)
     assert result.passed
-    assert set(result.table.columns) >= {"frame", "psnr_db", "ssim", "ber"}
+    assert set(result.table.columns) >= {"frame", "psnr_db", "ssim"} and "ber" not in result.table.columns
     check_export(result, tmp_path)
 
 
@@ -97,6 +97,7 @@ def test_g_histogram(clips: dict[str, Path], tmp_path: Path) -> None:
     assert list(result.table["channel"]) == ["Y", "B", "G", "R"]
     assert result.passed is None  # informational: no pass/fail verdict
     assert (result.table["intersection"] > 0.8).all()
+    assert not any(c.startswith("baseline") for c in result.table.columns)
     check_export(result, tmp_path)
 
 

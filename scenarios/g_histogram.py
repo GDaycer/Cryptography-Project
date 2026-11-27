@@ -1,9 +1,5 @@
 """Test g: histograms. Y and RGB histograms of original vs stego frames.
 
-As a yardstick for "statistically suspicious", the same distances are
-computed between the original and a mild re-encode of it (H.264 CRF 18),
-a change nobody would consider suspicious.
-
 The table also reports each histogram's roughness. Frames decoded from H.264
 store luma in 16-235 and stretch it to 0-255, which leaves a regular "comb"
 of spikes and dips. Embedding smooths the comb, which a histogram-based
@@ -37,27 +33,20 @@ def run(
         res = pipeline.encode(video, random_text(max(1, int(limit * fill)), 3), PASSWORD,
                               output=tmp / "s.avi", level=level)  # fmt: skip
         n = res.frames_modified
-        progress(0.5, "Re-encoding the original for the baseline")
-        video_io.reencode_h264(video, tmp / "baseline.mp4", 18)
-        progress(0.7, "Computing histograms")
+        progress(0.6, "Computing histograms")
         orig = histogram.histograms(_first(video, n))
         stego = histogram.histograms(_first(res.output, n))
-        base = histogram.histograms(_first(tmp / "baseline.mp4", n))
     rows = []
     for c in histogram.CHANNELS:
         rows.append({"channel": c,
                      "chi_square": histogram.chi_square(orig[c], stego[c]),
                      "kl_divergence": histogram.kl_divergence(orig[c], stego[c]),
                      "intersection": histogram.intersection(orig[c], stego[c]),
-                     "baseline_chi_square": histogram.chi_square(orig[c], base[c]),
-                     "baseline_kl_divergence": histogram.kl_divergence(orig[c], base[c]),
-                     "baseline_intersection": histogram.intersection(orig[c], base[c]),
                      "roughness_original": histogram.roughness(orig[c]),
-                     "roughness_stego": histogram.roughness(stego[c]),
-                     "roughness_baseline": histogram.roughness(base[c])})  # fmt: skip
+                     "roughness_stego": histogram.roughness(stego[c])})  # fmt: skip
     progress(1.0, "Done")
     table = pd.DataFrame(rows)
-    # No pass/fail: the table and overlay charts are the result, read against the baseline columns.
+    # No pass/fail: the table and overlay charts are the result.
     verdict = (f"Histograms of {n} modified frames, original vs stego: intersection "
                f"{table['intersection'].min():.3f}–{table['intersection'].max():.3f} across Y, B, G, R.")
     return ScenarioResult("g", "Histogram", table.round(6), verdict, None, {"overlay": _chart(orig, stego)})

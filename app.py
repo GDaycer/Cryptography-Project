@@ -259,14 +259,16 @@ def tests_tab() -> None:
     with st.expander("b. Degradation: re-encoding, frame loss, file damage"):
         level = level_choice("b_level")
         crfs = by_value(values_with_custom(
-            "b_crfs", "H.264 CRF", {str(c): c for c in b_degradation.CRFS}, str,
+            "b_crfs", "H.264 CRF", {str(c): c for c in b_degradation.CRF_OPTIONS}, str,
             {"min_value": 0, "max_value": 51, "value": 26, "format": "CRF %d",
-             "help": "0 is lossless, 23 is the x264 default, 51 is the strongest compression."}))  # fmt: skip
+             "help": "0 is lossless, 23 is the x264 default, 51 is the strongest compression."},
+            default=[str(c) for c in b_degradation.CRFS]))  # fmt: skip
         drops = by_value(values_with_custom(
-            "b_drops", "Frames dropped", {f"{r:.0%}": r for r in b_degradation.DROP_RATES}, lambda v: f"{v}%",
-            {"min_value": 1, "max_value": 90, "value": 15, "format": "%d%%"}, to_value=lambda v: v / 100))  # fmt: skip
+            "b_drops", "Frames dropped", {f"{r:.0%}": r for r in b_degradation.DROP_OPTIONS}, lambda v: f"{v}%",
+            {"min_value": 1, "max_value": 90, "value": 15, "format": "%d%%"}, to_value=lambda v: v / 100,
+            default=[f"{r:.0%}" for r in b_degradation.DROP_RATES]))  # fmt: skip
         flips = by_value(values_with_custom(
-            "b_flips", "Bytes flipped", {str(n): n for n in b_degradation.BYTE_FLIPS}, str,
+            "b_flips", "Bytes flipped", {str(n): n for n in b_degradation.FLIP_OPTIONS}, str,
             {"min_value": 1, "max_value": 10_000, "value": 50, "format": "%d bytes"}))  # fmt: skip
         text_bytes = st.number_input("Message length (bytes)", 16, 5000, 300, key="b_bytes")
         run_test("b", lambda prog: b_degradation.run(video, level, int(text_bytes), tuple(crfs.values()),
@@ -309,10 +311,6 @@ def tests_tab() -> None:
         run_test("g", lambda prog: g_histogram.run(video, level, fill, progress=prog))
 
     with st.expander("h. Generated keys: uniqueness, unpredictability, randomness (NIST SP 800-22)"):
-        st.caption("Argon2id keys from one password with fresh random salts, as encryption makes them. "
-                   "Uniqueness: no repeats, and key pairs differ in about half their bits. "
-                   "Unpredictability: one salt bit or password character changed alters about half the key bits. "
-                   "Randomness: NIST's 15 statistical tests.")  # fmt: skip
         keys = st.slider("Keys to generate", 100, 4_000, h_key_randomness.KEYS, 100, key="h_keys",
                          help=f"Each key is 256 bits and takes about 0.05 s. Four tests need 1,000,000 bits "
                               f"({h_key_randomness.FULL_KEYS:,} keys); with fewer they are skipped.")  # fmt: skip

@@ -1,4 +1,4 @@
-"""Test e: visual quality. Original vs stego frame by frame; crypto time vs embedding time."""
+"""Test e: visual quality. PSNR and SSIM of every modified frame, original vs stego."""
 
 import tempfile
 from pathlib import Path
@@ -25,21 +25,19 @@ def run(
     with tempfile.TemporaryDirectory() as tmp:
         res = pipeline.encode(video, random_text(text_bytes, 11), PASSWORD, algorithm,
                               Path(tmp) / "s.avi", level, progress=progress, detailed=True)  # fmt: skip
-    table = pd.DataFrame(res.frame_stats)
+    table = pd.DataFrame(res.frame_stats).drop(columns="ber", errors="ignore")
     summary = pd.DataFrame([{
         "frames_modified": res.frames_modified, "frames_total": res.frames_total,
         "psnr_mean_db": table["psnr_db"].mean(), "psnr_min_db": table["psnr_db"].min(),
         "ssim_mean": table["ssim"].mean(), "ssim_min": table["ssim"].min(),
-        "ber_mean": table["ber"].mean(),
-        "crypto_s": res.crypto_seconds, "embed_s": res.embed_seconds,
     }]).round(4)  # fmt: skip
     s = summary.iloc[0]
     passed = bool(s.psnr_mean_db >= PSNR_TARGET and s.ssim_mean >= SSIM_TARGET)
     verdict = (f"Mean PSNR {s.psnr_mean_db:.1f} dB (target ≥ {PSNR_TARGET:g}), mean SSIM {s.ssim_mean:.3f} "
-               f"(target ≥ {SSIM_TARGET}), extraction BER {s.ber_mean:.2%} over {res.frames_modified} "
-               f"modified frames. Encryption {s.crypto_s * 1e3:.0f} ms vs embedding {s.embed_s:.1f} s.")  # fmt: skip
+               f"(target ≥ {SSIM_TARGET}) over {res.frames_modified} modified frames; lowest frame "
+               f"{s.psnr_min_db:.1f} dB, SSIM {s.ssim_min:.3f}.")  # fmt: skip
     return ScenarioResult("e", "Visual quality", table.round(5), verdict, passed,
-                          {"per_frame": _per_frame(table), "timing": _timing(res)},
+                          {"per_frame": _per_frame(table)},
                           {"summary": summary})  # fmt: skip
 
 
@@ -53,18 +51,4 @@ def _per_frame(table: pd.DataFrame):  # noqa: ANN202
         low = min(target, float(table[col].min()))
         ax.set_ylim(low - (2 if col == "psnr_db" else 0.01), None)
         title(ax, f"{label} per modified frame")
-    return fig
-
-
-def _timing(res: pipeline.EncodeResult):  # noqa: ANN202
-    fig, (ax,) = figure(1, width=6, height=2.2)
-    labels = ["Encryption (Argon2id + AEAD)", "Embedding (ECC + DCT-QIM + video I/O)"]
-    values = [res.crypto_seconds, res.embed_seconds]
-    ax.barh([1, 0], values, color=[SERIES[1], SERIES[0]], height=0.55)
-    ax.set_yticks([1, 0], labels, fontsize=8)
-    for y, v in zip([1, 0], values):
-        ax.annotate(f"{v:.2f} s", (v, y), xytext=(4, -3), textcoords="offset points", fontsize=8)
-    ax.set_xlim(0, max(values) * 1.25)
-    ax.set_xlabel("seconds")
-    title(ax, "Where the time goes")
     return fig
