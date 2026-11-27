@@ -97,6 +97,7 @@ def test_g_histogram(clips: dict[str, Path], tmp_path: Path) -> None:
     assert list(result.table["channel"]) == ["Y", "B", "G", "R"]
     assert result.passed is None  # informational: no pass/fail verdict
     assert (result.table["intersection"] > 0.8).all()
+    assert not any(c.startswith("baseline") for c in result.table.columns)
     check_export(result, tmp_path)
 
 
