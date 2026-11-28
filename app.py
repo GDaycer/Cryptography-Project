@@ -288,7 +288,7 @@ def tests_tab() -> None:
         runs = st.slider("Runs", 1, 10, 5, key="d_runs")
         run_test("d", lambda prog: d_performance.run(sizes, runs, progress=prog))
 
-    with st.expander("e. Visual quality: PSNR, SSIM, BER per frame"):
+    with st.expander("e. Visual quality: PSNR, SSIM per frame"):
         level = level_choice("e_level")
         text_bytes = st.number_input("Message length (bytes)", 16, 100_000, 500, key="e_bytes")
         run_test("e", lambda prog: e_visual_quality.run(video, level, int(text_bytes), progress=prog))
