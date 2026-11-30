@@ -50,7 +50,7 @@ email@example.edu}}
 \maketitle
 
 \begin{abstract}
-Encryption protects the content of a message but not the fact that it exists; steganography hides that fact by placing the message inside an ordinary carrier. Video is a large and common carrier, but nearly every shared video is re-encoded with a lossy codec, which destroys simple hiding methods such as least-significant-bit embedding. This report presents the Secure Video Share System, a Python application that hides a password-encrypted text message inside a video so that it survives H.264 re-encoding. The message is compressed and encrypted with AES-256-GCM or ChaCha20-Poly1305 under a key derived with Argon2id, in a container whose header is authenticated as associated data. The encrypted bytes are protected with Reed-Solomon coding, repeated up to 64 times across and within frames, and embedded with dithered quantization index modulation into one mid-frequency DCT coefficient of each $8\times8$ luma block. The decoder soft-combines all copies before checking any checksum and detects the embedding parameters by itself. Eight test scenarios evaluate the system. Messages were recovered exactly in all 24 accuracy combinations and after H.264 re-encoding at CRF 18 and 23, MJPEG re-encoding, 20\,\% frame loss and 100 flipped file bytes; CRF 28 is the breaking point. Every modified frame stays above 42.5~dB PSNR and 0.97 SSIM. Wrong passwords and tampering give one generic error with no partial output. AES-256-GCM is about twice as fast as ChaCha20-Poly1305 on large payloads with hardware support, while both take microseconds for typical messages. Keys derived with Argon2id from one password and fresh salts were unique, showed the full avalanche effect for a one-bit salt or one-character password change, and passed the NIST SP 800-22 statistical tests. A histogram analysis shows that the embedding smooths a characteristic pattern of H.264-decoded video, which is reported as a limitation together with directions for future work.
+Encryption protects the content of a message but not the fact that it exists; steganography hides that fact by placing the message inside an ordinary carrier. Video is a large and common carrier, but nearly every shared video is re-encoded with a lossy codec, which destroys simple hiding methods such as least-significant-bit embedding. This report presents the Secure Video Share System, a Python application that hides a password-encrypted text message inside a video so that it survives H.264 re-encoding. The message is compressed and encrypted with AES-256-GCM or ChaCha20-Poly1305 under a key derived with Argon2id, in a container whose header is authenticated as associated data. The encrypted bytes are protected with Reed-Solomon coding, repeated up to 64 times across and within frames, and embedded with dithered quantization index modulation into one mid-frequency DCT coefficient of each $8\times8$ luma block. The decoder soft-combines all copies before checking any checksum and detects the embedding parameters by itself. Eight test scenarios evaluate the system. Messages were recovered exactly in all 24 accuracy combinations and after H.264 re-encoding at CRF 18 and 23, MJPEG re-encoding, 50\,\% frame loss and 100 flipped file bytes; CRF 28 is the breaking point. Every modified frame stays above 42.5~dB PSNR and 0.97 SSIM. Wrong passwords and tampering give one generic error with no partial output. AES-256-GCM is about twice as fast as ChaCha20-Poly1305 on large payloads with hardware support, while both take microseconds for typical messages. Keys derived with Argon2id from one password and fresh salts were unique, showed the full avalanche effect for a one-bit salt or one-character password change, and passed the NIST SP 800-22 statistical tests. A histogram analysis shows that the embedding smooths a characteristic pattern of H.264-decoded video, which is reported as a limitation together with directions for future work.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -402,7 +402,7 @@ The user interface is a Streamlit web application with three tabs (Fig.~\ref{fig
 
 \subsection{Testing Methodology}
 \subsubsection{Unit tests}
-Every module received \texttt{pytest} unit tests before the next layer was built on it; the suite contains 213 test cases in 14 files. They cover, for example, that a fresh salt and nonce are used on every encryption, that changing any single byte of a container fails decryption, that hidden bits survive the FFV1 file, that frames can be assigned after frames are dropped, and that only the necessary frames are modified. Appendix~\ref{app:pytest} shows a test run.
+Every module received \texttt{pytest} unit tests before the next layer was built on it; the suite contains 214 test cases in 14 files. They cover, for example, that a fresh salt and nonce are used on every encryption, that changing any single byte of a container fails decryption, that hidden bits survive the FFV1 file, that frames can be assigned after frames are dropped, and that only the necessary frames are modified. Appendix~\ref{app:pytest} shows a test run.
 
 \subsubsection{Sample videos}
 So that results can be repeated, the test scenarios use synthetic sample clips generated from a fixed seed: a 10-second, $640\times480$, 25 frames-per-second pan across four photographs bundled with scikit-image, with a moving textured square, light noise and a \SI{440}{Hz} audio tone. The clip is produced as MP4 (H.264), MKV (H.264) and AVI (MJPEG). Tests b--g use the MP4 version. The user can also run every test on their own video.
@@ -424,10 +424,10 @@ This section presents the eight test scenarios. Each scenario is a module in the
 Test & Outcome & Main result \\
 \midrule
 a. Accuracy & pass (24/24) & Every payload size (16~B to the 125~KB maximum) $\times$ MP4, MKV, AVI $\times$ both ciphers decrypts to exactly the original text (Standard level). \\
-b. Degradation & pass & Robust level: recovered after H.264 CRF 18 and 23, MJPEG, 1--20\,\% frame loss and 10 or 100 flipped bytes; lost at CRF 28, CRF 35 and 1,000 flipped bytes. Breaking point CRF 28. \\
+b. Degradation & pass & Robust level: recovered after H.264 CRF 18 and 23, MJPEG, 10 or 50\,\% frame loss and 10 or 100 flipped bytes; lost at CRF 28, 70\,\% frame loss and 200 or 1,000 flipped bytes. Breaking point CRF 28. \\
 c. Incorrect key & pass & All 6 failure cases show only the generic error and no text; failing cases take 2.8--4.2~s, within a factor of 1.47. \\
 d. Performance & comparison & At 10~MB, AES-256-GCM encrypts at 3,834~MB/s and ChaCha20-Poly1305 at 1,896~MB/s; at 1~KB they are equal. Argon2id costs 110~ms per message. \\
-e. Visual quality & pass & 96 modified frames: mean PSNR 42.7~dB (min 42.5), mean SSIM 0.972 (min 0.971), extraction BER 0. Encryption 0.12~s vs.\ embedding 14.2~s. \\
+e. Visual quality & pass & 96 modified frames: mean PSNR 42.7~dB (min 42.5), mean SSIM 0.972 (min 0.971); both targets met on every frame. \\
 f. Capacity & pass & Robust capacity of the 10~s clip: 1,338 container bytes. $\Dq$ = 16, 26 and 32 meet both targets at every payload; $\Dq$ = 40 does not. \\
 g. Histogram & informational & Histogram intersection 0.87--0.96 per channel; the comb pattern in the Y histogram of the H.264 source is smoothed by embedding. \\
 h. Generated keys & pass & 3,907 Argon2id keys from one password: all distinct, pairs differ in 128.0 of 256 bits on average; one salt bit or password character changes 49.7--50.1\,\% of key bits; 13 NIST SP 800-22 tests applied (2 not applicable to this sequence), 14 of their 15 p-values $\ge 0.01$ and one at 0.0065, within chance. \\
@@ -448,7 +448,7 @@ h. Generated keys & pass & 3,907 Argon2id keys from one password: all distinct, 
 \end{figure}
 
 \subsection{Test b: Degradation}
-\emph{Method.} A 300-byte message was hidden at the Robust level. The stego video was then damaged in thirteen ways: re-encoding with H.264 at CRF 18, 23, 28 and 35 and with MJPEG (quality~5); dropping 1, 5, 10 and 20\,\% of the frames at random; and flipping 10, 100 and 1,000 random bits in the file (one bit per chosen byte, outside the file header). For each condition, the test measured the raw BER of every block before error correction, the BER of the chunk bits after all copies were combined (but before Reed-Solomon), and whether the text was recovered.
+\emph{Method.} A 300-byte message was hidden at the Robust level. The stego video was then damaged in twelve ways: re-encoding with H.264 at CRF 18, 23 and 28 and with MJPEG (quality~5); dropping 10, 50 and 70\,\% of the frames at random; and flipping 10, 100, 200 and 1,000 random bits in the file (one bit per chosen byte, outside the file header). For each condition, the test measured the raw BER of every block before error correction, the BER of the chunk bits after all copies were combined (but before Reed-Solomon), and whether the text was recovered.
 
 \begin{table}[!t]
 \centering
@@ -458,18 +458,17 @@ h. Generated keys & pass & 3,907 Argon2id keys from one password: all distinct, 
 Condition & Raw BER & Combined & Frames & Recovered \\
 \midrule
 No degradation & 0.000 & 0.000 & 72 & yes \\
-H.264 CRF 18 & 0.140 & 0.000 & 72 & yes \\
-H.264 CRF 23 & 0.233 & 0.000 & 72 & yes \\
-H.264 CRF 28 & 0.408 & 0.062 & 69 & \textbf{no} \\
-H.264 CRF 35 & 0.496 & --- & 0 & \textbf{no} \\
+H.264 CRF 18 & 0.143 & 0.000 & 72 & yes \\
+H.264 CRF 23 & 0.235 & 0.000 & 72 & yes \\
+H.264 CRF 28 & 0.412 & 0.068 & 69 & \textbf{no} \\
 MJPEG q5 & 0.002 & 0.000 & 72 & yes \\
-Drop 1\,\% of frames & 0.000 & 0.000 & 72 & yes \\
-Drop 5\,\% of frames & 0.000 & 0.000 & 68 & yes \\
-Drop 10\,\% of frames & 0.000 & 0.000 & 66 & yes \\
-Drop 20\,\% of frames & 0.000 & 0.000 & 62 & yes \\
-Flip 10 bytes & 0.049 & 0.000 & 72 & yes \\
-Flip 100 bytes & 0.198 & 0.000 & 68 & yes \\
-Flip 1,000 bytes & 0.440 & 0.023 & 12 & \textbf{no} \\
+Drop 10\,\% of frames & 0.000 & 0.000 & 64 & yes \\
+Drop 50\,\% of frames & 0.000 & 0.000 & 37 & yes \\
+Drop 70\,\% of frames & 0.000 & 0.000 & 23 & \textbf{no} \\
+Flip 10 bytes & 0.040 & 0.000 & 72 & yes \\
+Flip 100 bytes & 0.244 & 0.000 & 62 & yes \\
+Flip 200 bytes & 0.340 & 0.098 & 42 & \textbf{no} \\
+Flip 1,000 bytes & 0.446 & 0.008 & 1 & \textbf{no} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -477,13 +476,13 @@ Flip 1,000 bytes & 0.440 & 0.023 & 12 & \textbf{no} \\
 \begin{figure*}[!t]
 \centering
 \includegraphics[width=0.85\textwidth]{test_b_degradation_ber.png}
-\caption{Test b: bit error rate before error correction (blue) and after combining all copies (orange) for each degradation. A tick marks conditions where the text was recovered. ``n/a'' at CRF 35 means no frame could be assigned, so there was nothing to combine.}
+\caption{Test b: bit error rate before error correction (blue) and after combining all copies (orange) for each degradation. A tick marks conditions where the text was recovered. At 70\,\% frame loss the bits that remained were all correct, but one chunk had no surviving copy.}
 \label{fig:b}
 \end{figure*}
 
-\emph{Result.} Table~\ref{tab:b} and Fig.~\ref{fig:b} show the results. The message survived 10 of the 13 conditions, including the two target re-encodings, CRF~18 and CRF~23, so the test passes. The most important observation is the gap between the two BER columns. At CRF~23, 23\,\% of the raw bits were wrong, yet after soft-combining the 64 copies not a single chunk bit was wrong: repetition and soft combining do almost all the work, and Reed-Solomon only has to clean up. At CRF~28, 41\,\% of the raw bits were wrong and 6\,\% of the combined bits were still wrong, which is beyond what RS(255,223) can correct, so CRF~28 is the breaking point predicted by the prototype study. At CRF~35 the raw BER is 0.50, which is the same as guessing: the information is gone.
+\emph{Result.} Table~\ref{tab:b} and Fig.~\ref{fig:b} show the results. The message survived 8 of the 12 conditions, including the two target re-encodings, CRF~18 and CRF~23, so the test passes. The most important observation is the gap between the two BER columns. At CRF~23, 23\,\% of the raw bits were wrong, yet after soft-combining the 64 copies not a single chunk bit was wrong: repetition and soft combining do almost all the work, and Reed-Solomon only has to clean up. At CRF~28, 41\,\% of the raw bits were wrong and 7\,\% of the combined bits were still wrong, which is beyond what RS(255,223) can correct, so CRF~28 is the breaking point predicted by the prototype study.
 
-Frame loss is harmless up to 20\,\%, because each chunk is stored in 8 frames and the decoder assigns the surviving frames by header, schedule or correlation. MJPEG at quality~5 hardly affected the bits, because MJPEG codes every frame as an intra (I) frame and keeps the luma at full resolution. Flipped bytes are the most surprising result. FFV1 is fragile to byte damage: one flipped byte corrupts the rest of its slice of the frame, so 100 flipped bytes already damage 20\,\% of the bits. The copies in other frames still repaired them, but 1,000 flips damaged almost every frame, leaving only 12 frames usable.
+Frame loss is harmless up to 50\,\%, because each chunk is stored in 8 frames and the decoder assigns the surviving frames by header, schedule or correlation: with half of the frames gone, 37 of the 72 modified frames remained and every chunk still had at least one copy. At 70\,\% only 23 frames remained and one chunk had lost all of its copies, so the message could not be rebuilt (the Frames column counts the modified frames the decoder could use). MJPEG at quality~5 hardly affected the bits, because MJPEG codes every frame as an intra (I) frame and keeps the luma at full resolution. Flipped bytes are the most surprising result. FFV1 is fragile to byte damage: one flipped byte corrupts the rest of its slice of the frame, so 100 flipped bytes already damage 24\,\% of the bits. The copies in other frames still repaired them, but 200 flips left 10\,\% of the combined bits wrong, and 1,000 flips damaged almost every frame, leaving a single frame usable.
 
 \subsection{Test c: Incorrect Key}
 \emph{Method.} A message was hidden at the Robust level and decrypted seven times: with the correct password (control), a wrong password, a near-miss password (one character changed), an empty password, a container with one flipped bit in the nonce (header), a container with one flipped bit in the ciphertext, and a video without any hidden message. Each case ran three times. The test passes if every failure shows only the generic message, no text is returned, and the failing cases (except ``no hidden message'') take similar time, within a factor of 1.5.
@@ -551,13 +550,13 @@ Payload & Time (ms) & MB/s & Time (ms) & MB/s \\
 \end{figure}
 
 \subsection{Test e: Visual Quality}
-\emph{Method.} A 500-byte message was hidden at the Robust level with the default $\Dq = 26$. Every modified frame was compared with the corresponding original frame by PSNR and SSIM, and the hidden bits were read back from the saved stego file to measure the extraction BER. The encryption time (Argon2id and AEAD) and the embedding time (error correction, DCT-QIM and video input/output) were measured separately.
+\emph{Method.} A 500-byte message was hidden at the Robust level with the default $\Dq = 26$. Every modified frame was compared with the corresponding original frame by PSNR and SSIM.
 
-\emph{Result.} The message modified 96 of the 250 frames. The mean PSNR was 42.7~dB (minimum 42.5~dB) and the mean SSIM 0.972 (minimum 0.971), both above the targets on every single frame (Fig.~\ref{fig:e}). The PSNR agrees with the theoretical value of 42.7~dB from the $\Dq^2/192$ error model. The quality is almost constant across frames, because every block of a modified frame carries a bit, so the distortion depends only on $\Dq$, not on the content. The extraction BER from the saved FFV1 file was exactly 0, which confirms that the YUV 4:4:4 output does not damage the hidden bits.
+\emph{Result.} The message modified 96 of the 250 frames. The mean PSNR was 42.7~dB (minimum 42.5~dB) and the mean SSIM 0.972 (minimum 0.971), both above the targets on every single frame (Fig.~\ref{fig:e}). The PSNR agrees with the theoretical value of 42.7~dB from the $\Dq^2/192$ error model. The quality is almost constant across frames, because every block of a modified frame carries a bit, so the distortion depends only on $\Dq$, not on the content. The YUV 4:4:4 output does not damage the hidden bits either: test~a recovered every message exactly at the Standard level, where each bit is stored only once.
 
 Fig.~\ref{fig:example} shows what the change looks like. The original and stego frames cannot be told apart at normal size. The largest pixel change in this frame is 7 brightness levels out of 255, and the average change is 1.8 levels. At 4$\times$ zoom, a faint checkerboard texture, the $(3,3)$ basis pattern, is visible in flat dark areas; textured areas hide it.
 
-The time split confirms why the two are measured separately: encryption took 0.12~s, almost all of it Argon2id, while embedding took 14.2~s (Fig.~\ref{fig:etime} in Appendix~\ref{app:extra}). The test's embedding time includes per-frame quality measurements; without them, the user interface hid a short message in the same clip (24 modified frames) in 2.8~s, with 0.20~s for encryption (Fig.~\ref{fig:ui}).
+The Encrypt tab reports the encryption and embedding times separately (Fig.~\ref{fig:ui}): hiding a short message in the same clip (24 modified frames) took 0.20~s for encryption, almost all of it Argon2id, and 2.8~s for embedding. The embedding work, not the cryptography, sets the speed of the system.
 
 \begin{figure}[!t]
 \centering
@@ -624,22 +623,22 @@ $\Dq$ & PSNR & SSIM & PSNR & SSIM & targets \\
 \end{figure}
 
 \subsection{Test g: Histogram Analysis}
-\emph{Method.} A message filling the Robust capacity was hidden, and the histograms of the Y channel and of the B, G and R channels of the 216 modified frames were compared with those of the original frames using the chi-square distance, the KL divergence and the histogram intersection (1 means identical). As a yardstick for ``statistically suspicious'', the same distances were computed between the original and a mild H.264 re-encode of it at CRF~18, a change nobody would consider suspicious. The test also measured the \emph{roughness} of each histogram, the mean absolute difference between each bin and the average of its two neighbours, divided by the mean bin height. A smooth histogram has a low roughness; a regular pattern of spikes and dips gives a high one.
+\emph{Method.} A message filling the Robust capacity was hidden, and the histograms of the Y channel and of the B, G and R channels of the 216 modified frames were compared with those of the original frames using the chi-square distance, the KL divergence and the histogram intersection (1 means identical). The test also measured the \emph{roughness} of each histogram, the mean absolute difference between each bin and the average of its two neighbours, divided by the mean bin height. A smooth histogram has a low roughness; a regular pattern of spikes and dips gives a high one.
 
-\emph{Result.} The overlay plots in Fig.~\ref{fig:g} show that the overall shape of every histogram is preserved: the intersection is 0.94--0.96 for the colour channels and 0.87 for Y (Table~\ref{tab:g}). The distances are, however, larger than those of the re-encoding baseline, and the Y histogram shows why. The sample clip was decoded from H.264, which stores luma in the range 16--235 and stretches it to 0--255 on decoding. This leaves a regular \emph{comb} of empty and overfull bins in the original Y histogram (roughness 0.25). Embedding adds small, varied changes to every block and fills in the comb (roughness 0.12). The histograms look alike, but a histogram-based steganalysis tool could notice the missing comb. The test therefore reports its numbers without a pass/fail verdict. If the stego video is itself re-encoded to H.264, the comb returns.
+\emph{Result.} The overlay plots in Fig.~\ref{fig:g} show that the overall shape of every histogram is preserved: the intersection is 0.94--0.96 for the colour channels and 0.87 for Y (Table~\ref{tab:g}). The Y channel differs most, and its histogram shows why. The sample clip was decoded from H.264, which stores luma in the range 16--235 and stretches it to 0--255 on decoding. This leaves a regular \emph{comb} of empty and overfull bins in the original Y histogram (roughness 0.25). Embedding adds small, varied changes to every block and fills in the comb (roughness 0.12). The histograms look alike, but a histogram-based steganalysis tool could notice the missing comb. The test therefore reports its numbers without a pass/fail verdict. If the stego video is itself re-encoded to H.264, the comb returns.
 
 \begin{table}[!t]
 \centering
-\caption{Test g: Histogram Distances, Original vs.\ Stego (Baseline: Original vs.\ H.264 CRF 18)}\label{tab:g}
-\begin{tabular}{@{}lccccc@{}}
+\caption{Test g: Histogram Distances, Original vs.\ Stego}\label{tab:g}
+\begin{tabular}{@{}lcccc@{}}
 \toprule
- & \multicolumn{3}{c}{Stego} & Baseline & Roughness \\
-Ch. & $\chi^2$ & KL & Inters. & Inters. & orig.\,/\,stego \\
+ & & & & Roughness \\
+Ch. & $\chi^2$ & KL & Inters. & orig.\,/\,stego \\
 \midrule
-Y & 0.0427 & 0.1162 & 0.875 & 0.995 & 0.250\,/\,0.116 \\
-B & 0.0084 & 0.0244 & 0.938 & 0.993 & 0.124\,/\,0.129 \\
-G & 0.0038 & 0.0110 & 0.956 & 0.994 & 0.058\,/\,0.095 \\
-R & 0.0041 & 0.0119 & 0.957 & 0.994 & 0.086\,/\,0.094 \\
+Y & 0.0427 & 0.1162 & 0.875 & 0.250\,/\,0.116 \\
+B & 0.0084 & 0.0244 & 0.938 & 0.124\,/\,0.129 \\
+G & 0.0038 & 0.0110 & 0.956 & 0.058\,/\,0.095 \\
+R & 0.0041 & 0.0119 & 0.957 & 0.086\,/\,0.094 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -863,11 +862,11 @@ The full unit test suite runs with the single command \texttt{pytest}. The print
 $ pytest -q
 .................................... [ 17%]
 .................................... [ 34%]
-.................................... [ 51%]
-.................................... [ 68%]
-.................................... [ 85%]
-.................................    [100%]
-213 passed in 181.19s (0:03:01)
+.................................... [ 50%]
+.................................... [ 67%]
+.................................... [ 84%]
+..................................   [100%]
+214 passed in 195.71s (0:03:15)
 \end{lstlisting}
 
 Table~\ref{tab:unittests} lists the test files and what they check.
@@ -892,21 +891,11 @@ File & What it checks \\
 \texttt{test\_scenarios} & all eight scenarios on short clips; test~h's pass rule \\
 \texttt{test\_nist\_sp800\_22} & all 15 NIST tests reproduce NIST STS 2.1.2 on \texttt{data.e}; skips, bad input \\
 \texttt{test\_key\_tests} & uniqueness and avalanche checks pass random keys, fail duplicates and weak derivations \\
-\texttt{test\_app} & the three tabs render and ask for missing input \\
+\texttt{test\_app} & the three tabs render and ask for missing input; Custom test values; test b defaults \\
 \texttt{test\_skeleton} & modules import, ffmpeg is available \\
 \bottomrule
 \end{tabular}
 \end{table}
-
-\section{Additional Results}\label{app:extra}
-Fig.~\ref{fig:etime} shows the time split from test~e.
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=\columnwidth]{fig_e_timing.png}
-\caption{Test e: time spent on encryption (Argon2id and AEAD) compared with embedding (error correction, DCT-QIM and video input/output, including per-frame quality measurements).}
-\label{fig:etime}
-\end{figure}
 
 \section{Running the Software}\label{app:setup}
 The software requires Python~3.11 or newer; ffmpeg is installed automatically with the Python packages. From the project folder:
