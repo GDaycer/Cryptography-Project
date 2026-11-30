@@ -162,7 +162,7 @@ The message, password and Δ are in a form, so the button submits them together 
 
 Notes:
 
-- Crypto time is measured separately from embedding time in tests d and e. Embedding dominates and would otherwise hide the AES vs ChaCha20 difference.
+- Crypto time is measured separately from embedding time: test d times the ciphers alone, and the Encrypt tab reports both times. Embedding dominates and would otherwise hide the AES vs ChaCha20 difference.
 - Test b measures BER both before and after error correction, which shows how much of the robustness comes from Reed-Solomon and voting.
 - Built-in samples are generated synthetically at a fixed seed, so results are repeatable between runs: a 10 s, 640×480 pan across photos bundled with scikit-image, as MP4, MKV and AVI.
 - Test c also reports a video with no hidden message; it answers faster (nothing to combine) and is outside the timing criterion, since the unkeyed embedding lets anyone with the software check for a message anyway.

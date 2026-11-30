@@ -38,7 +38,7 @@ results/            CSV + PNG outputs (gitignored)
 
 - Python 3.11+, type hints, docstrings on public functions.
 - Keep Streamlit code in `app.py` only; all logic lives in importable modules so tests can run without the UI.
-- Crypto timing is measured separately from embedding timing (tests d and e).
+- Crypto timing is measured separately from embedding timing (test d; the Encrypt tab shows both times).
 - Every module gets pytest unit tests before the next layer is built on it.
 - Test scenarios show results in the UI and export them as CSV and PNG.
 
